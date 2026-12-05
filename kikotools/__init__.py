@@ -21,6 +21,7 @@ from .tools.h3_reference_prompter import H3ReferencePrompterNode
 from .tools.character_hint import CharacterHintFemaleNode, CharacterHintMaleNode
 from .tools.image_scale_down_by import ImageScaleDownByNode
 from .tools.image_to_multiple_of import ImageToMultipleOfNode
+from .tools.boolean_invert import KikoBooleanInvertNode
 from .tools.kiko_film_grain import KikoFilmGrainNode
 from .tools.kiko_purge_vram import KikoPurgeVRAM
 from .tools.kiko_workflow_timer import KikoWorkflowTimerNode
@@ -87,6 +88,7 @@ NODE_CLASS_MAPPINGS = {
     "WidthHeightToVec2": WidthHeightToVec2Node,
     "KikoWorkflowTimer": KikoWorkflowTimerNode,
     "KikoProjectFilePath": ProjectFilePathNode,
+    "KikoBooleanInvert": KikoBooleanInvertNode,
     # Note: KikoEmbeddingAutocomplete is not registered as a node
     # It's a settings-only feature accessed through ComfyUI settings menu
 }
@@ -131,6 +133,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "WidthHeightToVec2": "Width Height to VEC2",
     "KikoWorkflowTimer": "Workflow Timer",
     "KikoProjectFilePath": "Project File Path",
+    "KikoBooleanInvert": "Kiko Boolean Invert",
     # KikoEmbeddingAutocomplete removed - settings only, not a node
 }
 
