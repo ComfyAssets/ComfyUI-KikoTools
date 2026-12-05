@@ -70,8 +70,9 @@ def _default_file_mode(private_dir: str) -> int:
     # Asking with a probe file leaves the umask alone: it is shared by every
     # thread in the server, so changing it even briefly affects their files.
     probe = os.path.join(private_dir, PROBE_NAME)
-    os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+    fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
+        os.close(fd)
         return stat.S_IMODE(os.stat(probe).st_mode)
     finally:
         with contextlib.suppress(OSError):

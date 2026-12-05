@@ -368,6 +368,28 @@ class TestHardening:
             real_umask(previous)
         assert stat.S_IMODE((tmp_path / "a.safetensors").stat().st_mode) == 0o640
 
+    def test_probe_close_error_leaves_nothing_and_reraises(self, tmp_path, monkeypatch):
+        real_open, real_close = os.open, os.close
+        probe_fds = set()
+
+        def tracked_open(path, *args, **kwargs):
+            fd = real_open(path, *args, **kwargs)
+            if os.path.basename(str(path)) == "mode-probe":
+                probe_fds.add(fd)
+            return fd
+
+        def failing_close(fd):
+            real_close(fd)
+            if fd in probe_fds:
+                probe_fds.discard(fd)
+                raise OSError("probe close failed")
+
+        monkeypatch.setattr(os, "open", tracked_open)
+        monkeypatch.setattr(os, "close", failing_close)
+        with pytest.raises(OSError, match="probe close failed"):
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        assert os.listdir(tmp_path) == []
+
     def test_long_filename_saves(self, tmp_path):
         name = latent_filename("n" * 236, "")
         path = save_latent({"samples": torch.ones(1)}, str(tmp_path), name)
