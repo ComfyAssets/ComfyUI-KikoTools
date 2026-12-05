@@ -40,7 +40,7 @@ class TestSaveNode:
             KikoSaveLatentToFolderNode().save(make_latent(1), "/tmp/elsewhere", "s", "")
 
     def test_metadata(self):
-        assert KikoSaveLatentToFolderNode.OUTPUT_NODE is True
+        assert getattr(KikoSaveLatentToFolderNode, "OUTPUT_NODE", False) is False
         assert KikoSaveLatentToFolderNode.RETURN_TYPES == ("LATENT",)
         assert KikoSaveLatentToFolderNode.CATEGORY == "🫶 ComfyAssets/📦 Latents"
         required = KikoSaveLatentToFolderNode.INPUT_TYPES()["required"]
@@ -62,6 +62,15 @@ class TestLoadNode:
         (out_dir / "lat" / "zz.safetensors.tmp").write_bytes(b"half")
         (latent,) = KikoLoadLatestLatentNode().load("lat", "name", False)
         assert torch.equal(latent["samples"], make_latent(1)["samples"])
+
+    def test_symlinked_file_outside_is_ignored(self, out_dir, tmp_path_factory):
+        outside = tmp_path_factory.mktemp("outside")
+        KikoSaveLatentToFolderNode().save(make_latent(9), "src", "x", "")
+        os.replace(out_dir / "src" / "x.safetensors", outside / "x.safetensors")
+        (out_dir / "lat").mkdir()
+        os.symlink(outside / "x.safetensors", out_dir / "lat" / "latest.safetensors")
+        with pytest.raises(FileNotFoundError):
+            KikoLoadLatestLatentNode().load("lat", "date", False)
 
     def test_is_changed_tracks_new_save(self, out_dir):
         save = KikoSaveLatentToFolderNode()

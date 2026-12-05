@@ -41,7 +41,6 @@ class KikoSaveLatentToFolderNode(ComfyAssetsBaseNode):
     RETURN_TYPES = ("LATENT",)
     RETURN_NAMES = ("latent",)
     FUNCTION = "save"
-    OUTPUT_NODE = True
 
     def save(
         self, latent: Dict[str, Any], folder: str, filename: str, suffix: str

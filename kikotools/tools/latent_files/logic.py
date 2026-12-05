@@ -1,11 +1,14 @@
 """Pure logic for saving and loading latents as safetensors files."""
 
+import contextlib
 import os
 import secrets
+import tempfile
 from typing import Any, Dict, List
 
 import torch
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load_file
+from safetensors.torch import save as save_bytes
 
 from ...base.model_folders import natural_sort
 
@@ -77,14 +80,24 @@ def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
         raise ValueError(f"Latent file name '{name}' must stay inside {folder}")
 
     os.makedirs(folder, exist_ok=True)
-    temp_path = final_path + TEMP_SUFFIX
+    data = save_bytes(tensors)
+    # mkstemp creates the file with O_EXCL under a unique name, so a planted
+    # symlink at a predictable temp path is never followed.
+    fd, temp_path = tempfile.mkstemp(dir=folder, prefix=name + ".", suffix=TEMP_SUFFIX)
     try:
-        save_file(tensors, temp_path)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
         os.replace(temp_path, final_path)
-    finally:
-        if os.path.exists(temp_path):
+    except BaseException:
+        with contextlib.suppress(OSError):
             os.remove(temp_path)
+        raise
     return final_path
+
+
+def _is_regular_file(path: str) -> bool:
+    """True for a regular file that is not a symlink."""
+    return not os.path.islink(path) and os.path.isfile(path)
 
 
 def latent_files(folder: str, sort_by: str, oldest_first: bool) -> List[str]:
@@ -97,7 +110,7 @@ def latent_files(folder: str, sort_by: str, oldest_first: bool) -> List[str]:
     paths = [
         os.path.join(folder, entry)
         for entry in os.listdir(folder)
-        if entry.endswith(EXTENSION) and os.path.isfile(os.path.join(folder, entry))
+        if entry.endswith(EXTENSION) and _is_regular_file(os.path.join(folder, entry))
     ]
     if not paths:
         raise FileNotFoundError(f"No {EXTENSION} latent files in {folder}")
@@ -114,7 +127,10 @@ def latent_files(folder: str, sort_by: str, oldest_first: bool) -> List[str]:
 
 def load_latent(path: str) -> Dict[str, Any]:
     """Load a latent file written by save_latent (or crt-nodes)."""
-    tensors = load_file(path)
+    try:
+        tensors = load_file(path)
+    except Exception as exc:
+        raise ValueError(f"Cannot read latent file {path}: {exc}") from exc
     if "latent" not in tensors:
         raise ValueError(f"Not a latent file (no 'latent' tensor): {path}")
 

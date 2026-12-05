@@ -674,7 +674,7 @@ Example workflow: [character_hint_example.json](examples/workflows/character_hin
 Save a latent to a `.safetensors` file in a folder, and load the newest file from a folder. They replace the CRT nodes `SaveLatentWithPath` and `LoadLastLatent`. Full guide: [latent_files.md](examples/documentation/latent_files.md).
 
 - **Folder**: relative to ComfyUI's output folder. An absolute path works only inside the output folder. Anything outside it raises an error
-- **Save**: inputs are `latent`, `folder`, `filename` and `suffix`. `filename` and `suffix` must be plain names, with no path parts. The latent passes through unchanged
+- **Save**: inputs are `latent`, `folder`, `filename` and `suffix`. `filename` and `suffix` must be plain names, with no path parts. The latent passes through unchanged. It is not an output node, so it runs only when something uses its output
 - **Load**: inputs are `folder`, `sort_by` (`date` or `name`) and `oldest_first`. It raises an error when the folder is missing or holds no `.safetensors` files
 - **CRT files**: files saved by the CRT node load unchanged
 

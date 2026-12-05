@@ -6,7 +6,7 @@ Two nodes that save a latent to disk and load the newest one back. They replace 
 
 ## Kiko Save Latent To Folder
 
-Writes the latent to a `.safetensors` file and passes the latent on unchanged. It is an output node, so it runs without anything connected to its output.
+Writes the latent to a `.safetensors` file and passes the latent on unchanged. It is not an output node: it runs only when something downstream uses its output, like the CRT node. Connect its `latent` output to a node that runs (a lazy switch branch is enough), or the save is skipped. This keeps a run that only loads the saved latent from re-running everything upstream of the save.
 
 | Input | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -15,7 +15,7 @@ Writes the latent to a `.safetensors` file and passes the latent on unchanged. I
 | `filename` | STRING | `latent` | Plain name, no path parts. Surrounding spaces are trimmed. If empty, a random name is used |
 | `suffix` | STRING | empty | Plain name, no path parts. Surrounding spaces are trimmed. Added after the filename |
 
-The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written under a temporary name and then renamed, so a half-written file is never picked up by the loader.
+The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written under a unique temporary name (ending in `.tmp`, never `.safetensors`) and then renamed, so a half-written file is never picked up by the loader. A link left at a guessable temporary name is never followed.
 
 The latent is stored in the file under the key `latent`. This is the key CRT files use too. A `noise_mask` and a `batch_index` are also saved when the latent has them.
 
@@ -29,9 +29,9 @@ Loads one latent file from a folder and outputs it.
 | `sort_by` | `date` or `name` | `date` | `date` uses the file's modified time. `name` uses natural order, so `scene2` comes before `scene10` |
 | `oldest_first` | BOOLEAN | off | Off picks the newest file (`date`) or the first name (`name`). On picks the oldest file or the last name. For `name`, on reverses the order |
 
-Only `*.safetensors` files directly in the folder count. Sub folders, `.json` files and temporary files are ignored.
+Only regular `*.safetensors` files directly in the folder count. Sub folders, `.json` files, temporary files and links to files (even inside the folder) are ignored.
 
-The node raises an error when the folder does not exist, or when it holds no `.safetensors` files. It also raises when the file has no `latent` tensor. Plan for this on the first run of a workflow that loads before it saves.
+The node raises an error when the folder does not exist, or when it holds no `.safetensors` files. It also raises when the file cannot be read (the error names the file) or has no `latent` tensor. Plan for this on the first run of a workflow that loads before it saves.
 
 The node runs again when the chosen file changes.
 

@@ -44,6 +44,14 @@ class TestResolveFolder:
         with pytest.raises(ValueError, match="output"):
             resolve_folder(folder, str(out))
 
+    def test_sibling_with_prefix_name_raises(self, tmp_path):
+        out = tmp_path / "out"
+        out.mkdir()
+        sibling = tmp_path / "out2"
+        sibling.mkdir()
+        with pytest.raises(ValueError, match="output"):
+            resolve_folder(str(sibling / "x"), str(out))
+
     @pytest.mark.parametrize("folder", ["", "  "])
     def test_empty_raises(self, tmp_path, folder):
         with pytest.raises(ValueError, match="Latent folder is empty"):
@@ -230,3 +238,76 @@ class TestNameContainment:
         with pytest.raises(ValueError, match="must stay inside"):
             save_latent({"samples": torch.zeros(1, 4, 2, 2)}, str(folder), absolute)
         assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == []
+
+
+class TestHardening:
+    def test_symlinked_latent_file_is_ignored(self, tmp_path):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        save_file({"latent": torch.zeros(1)}, str(outside / "x.safetensors"))
+        folder = tmp_path / "out" / "lat"
+        folder.mkdir(parents=True)
+        os.symlink(outside / "x.safetensors", folder / "latest.safetensors")
+        with pytest.raises(FileNotFoundError):
+            latent_files(str(folder), "date", False)
+
+    def test_symlink_skipped_but_regular_file_kept(self, tmp_path):
+        outside = tmp_path / "x.safetensors"
+        save_file({"latent": torch.zeros(1)}, str(outside))
+        folder = tmp_path / "lat"
+        folder.mkdir()
+        os.symlink(outside, folder / "link.safetensors")
+        save_file({"latent": torch.zeros(1)}, str(folder / "real.safetensors"))
+        assert latent_files(str(folder), "name", False) == [
+            str(folder / "real.safetensors")
+        ]
+
+    def test_planted_tmp_symlink_is_not_followed(self, tmp_path):
+        sentinel = tmp_path / "sentinel.bin"
+        sentinel.write_bytes(b"keep me")
+        folder = tmp_path / "lat"
+        folder.mkdir()
+        os.symlink(sentinel, folder / "shot.safetensors.tmp")
+        path = save_latent(
+            {"samples": torch.ones(1, 4, 2, 2)}, str(folder), "shot.safetensors"
+        )
+        assert sentinel.read_bytes() == b"keep me"
+        assert torch.equal(load_latent(path)["samples"], torch.ones(1, 4, 2, 2))
+
+    def test_failed_write_leaves_no_temp_and_reraises(self, tmp_path, monkeypatch):
+        import kikotools.tools.latent_files.logic as logic
+
+        def boom(_tensors):
+            raise RuntimeError("disk on fire")
+
+        monkeypatch.setattr(logic, "save_bytes", boom)
+        with pytest.raises(RuntimeError, match="disk on fire"):
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        assert os.listdir(tmp_path) == []
+
+    def test_failed_replace_cleans_temp_and_reraises(self, tmp_path, monkeypatch):
+        def bad_replace(*_a):
+            raise OSError("no replace")
+
+        monkeypatch.setattr(os, "replace", bad_replace)
+        with pytest.raises(OSError, match="no replace"):
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        assert os.listdir(tmp_path) == []
+
+    def test_temp_name_never_ends_in_safetensors(self, tmp_path, monkeypatch):
+        seen = []
+        real_replace = os.replace
+        monkeypatch.setattr(
+            os, "replace", lambda s, d: (seen.append(s), real_replace(s, d))
+        )
+        save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        assert seen and not seen[0].endswith(".safetensors")
+        assert seen[0].endswith(".tmp")
+
+    def test_corrupt_file_names_path(self, tmp_path):
+        bad = tmp_path / "bad.safetensors"
+        bad.write_bytes(b"garbage")
+        with pytest.raises(ValueError, match="Cannot read latent file") as exc:
+            load_latent(str(bad))
+        assert str(bad) in str(exc.value)
+        assert exc.value.__cause__ is not None
