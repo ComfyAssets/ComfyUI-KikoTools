@@ -23,6 +23,7 @@ from .tools.image_scale_down_by import ImageScaleDownByNode
 from .tools.image_to_multiple_of import ImageToMultipleOfNode
 from .tools.boolean_invert import KikoBooleanInvertNode
 from .tools.string_to_combo import KikoStringToComboNode
+from .tools.latent_files import KikoLoadLatestLatentNode, KikoSaveLatentToFolderNode
 from .tools.kiko_film_grain import KikoFilmGrainNode
 from .tools.kiko_purge_vram import KikoPurgeVRAM
 from .tools.kiko_workflow_timer import KikoWorkflowTimerNode
@@ -91,6 +92,8 @@ NODE_CLASS_MAPPINGS = {
     "KikoProjectFilePath": ProjectFilePathNode,
     "KikoBooleanInvert": KikoBooleanInvertNode,
     "KikoStringToCombo": KikoStringToComboNode,
+    "KikoSaveLatentToFolder": KikoSaveLatentToFolderNode,
+    "KikoLoadLatestLatent": KikoLoadLatestLatentNode,
     # Note: KikoEmbeddingAutocomplete is not registered as a node
     # It's a settings-only feature accessed through ComfyUI settings menu
 }
@@ -137,6 +140,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KikoProjectFilePath": "Project File Path",
     "KikoBooleanInvert": "Kiko Boolean Invert",
     "KikoStringToCombo": "Kiko String To Combo",
+    "KikoSaveLatentToFolder": "Kiko Save Latent To Folder",
+    "KikoLoadLatestLatent": "Kiko Load Latest Latent",
     # KikoEmbeddingAutocomplete removed - settings only, not a node
 }
 

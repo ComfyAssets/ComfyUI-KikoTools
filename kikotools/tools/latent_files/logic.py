@@ -1,0 +1,109 @@
+"""Pure logic for saving and loading latents as safetensors files."""
+
+import os
+import secrets
+from typing import Any, Dict, List
+
+import torch
+from safetensors.torch import load_file, save_file
+
+from ...base.model_folders import natural_sort
+
+SORT_CHOICES = ("date", "name")
+EXTENSION = ".safetensors"
+TEMP_SUFFIX = ".tmp"
+
+
+def resolve_folder(folder: str, output_dir: str) -> str:
+    """Resolve folder against the output dir and require it to stay inside.
+
+    Both sides are compared as real paths so a symlinked output directory
+    works and a symlink inside it that points elsewhere is rejected.
+    """
+    folder = folder.strip()
+    if not folder:
+        raise ValueError("Latent folder is empty")
+
+    real_output = os.path.realpath(output_dir)
+    real_folder = os.path.realpath(os.path.join(real_output, folder))
+    try:
+        inside = os.path.commonpath([real_output, real_folder]) == real_output
+    except ValueError:
+        inside = False
+    if not inside:
+        raise ValueError(
+            f"Latent folder '{folder}' must be inside ComfyUI's output folder"
+        )
+    return real_folder
+
+
+def latent_filename(filename: str, suffix: str) -> str:
+    """Build the safetensors file name, using a random name when empty."""
+    filename = filename.strip()
+    if not filename:
+        filename = f"latent_{secrets.token_hex(8)}"
+    return f"{filename}{suffix.strip()}{EXTENSION}"
+
+
+def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
+    """Write the latent atomically (temp file, then rename) and return its path."""
+    if "samples" not in latent:
+        raise ValueError("Latent has no 'samples' tensor to save")
+
+    tensors = {"latent": latent["samples"].contiguous()}
+    if latent.get("noise_mask") is not None:
+        tensors["noise_mask"] = latent["noise_mask"].contiguous()
+    if latent.get("batch_index") is not None:
+        tensors["batch_index"] = torch.tensor(
+            list(latent["batch_index"]), dtype=torch.int64
+        )
+
+    os.makedirs(folder, exist_ok=True)
+    final_path = os.path.join(folder, name)
+    temp_path = final_path + TEMP_SUFFIX
+    try:
+        save_file(tensors, temp_path)
+        os.replace(temp_path, final_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+    return final_path
+
+
+def latent_files(folder: str, sort_by: str, oldest_first: bool) -> List[str]:
+    """List *.safetensors files directly in folder, newest or naturally sorted."""
+    if sort_by not in SORT_CHOICES:
+        raise ValueError(f"Unknown sort_by '{sort_by}', expected one of {SORT_CHOICES}")
+    if not os.path.isdir(folder):
+        raise FileNotFoundError(f"Latent folder not found: {folder}")
+
+    paths = [
+        os.path.join(folder, entry)
+        for entry in os.listdir(folder)
+        if entry.endswith(EXTENSION) and os.path.isfile(os.path.join(folder, entry))
+    ]
+    if not paths:
+        raise FileNotFoundError(f"No {EXTENSION} latent files in {folder}")
+
+    by_base = {os.path.basename(p): p for p in paths}
+    ordered = [by_base[n] for n in natural_sort(list(by_base))]
+    if sort_by == "date":
+        # Stable sort keeps natural name order among equal timestamps.
+        ordered.sort(key=lambda p: os.stat(p).st_mtime_ns, reverse=True)
+    if oldest_first:
+        ordered.reverse()
+    return ordered
+
+
+def load_latent(path: str) -> Dict[str, Any]:
+    """Load a latent file written by save_latent (or crt-nodes)."""
+    tensors = load_file(path)
+    if "latent" not in tensors:
+        raise ValueError(f"Not a latent file (no 'latent' tensor): {path}")
+
+    result: Dict[str, Any] = {"samples": tensors["latent"]}
+    if "noise_mask" in tensors:
+        result["noise_mask"] = tensors["noise_mask"]
+    if "batch_index" in tensors:
+        result["batch_index"] = [int(i) for i in tensors["batch_index"].tolist()]
+    return result

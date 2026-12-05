@@ -1,0 +1,201 @@
+"""Tests for latent file save/load logic."""
+
+import os
+import re
+
+import pytest
+import torch
+from safetensors.torch import save_file
+
+from kikotools.tools.latent_files.logic import (
+    latent_filename,
+    latent_files,
+    load_latent,
+    resolve_folder,
+    save_latent,
+)
+
+
+class TestResolveFolder:
+    def test_relative_joins_output(self, tmp_path):
+        out = tmp_path / "out"
+        out.mkdir()
+        got = resolve_folder("latents/x", str(out))
+        assert got == os.path.realpath(out / "latents" / "x")
+
+    def test_absolute_inside_passes(self, tmp_path):
+        target = tmp_path / "sub"
+        assert resolve_folder(str(target), str(tmp_path)) == os.path.realpath(target)
+
+    def test_output_dir_itself_passes(self, tmp_path):
+        assert resolve_folder(str(tmp_path), str(tmp_path)) == os.path.realpath(
+            tmp_path
+        )
+
+    def test_absolute_outside_raises_naming_folder(self, tmp_path):
+        with pytest.raises(ValueError, match="/tmp/elsewhere") as exc:
+            resolve_folder("/tmp/elsewhere", str(tmp_path))
+        assert "output" in str(exc.value)
+
+    @pytest.mark.parametrize("folder", ["../x", "a/../../x"])
+    def test_traversal_raises(self, tmp_path, folder):
+        out = tmp_path / "out"
+        out.mkdir()
+        with pytest.raises(ValueError, match="output"):
+            resolve_folder(folder, str(out))
+
+    @pytest.mark.parametrize("folder", ["", "  "])
+    def test_empty_raises(self, tmp_path, folder):
+        with pytest.raises(ValueError, match="Latent folder is empty"):
+            resolve_folder(folder, str(tmp_path))
+
+    def test_symlinked_output_dir_accepts_both_spellings(self, tmp_path):
+        real = tmp_path / "real"
+        real.mkdir()
+        link = tmp_path / "link"
+        os.symlink(real, link)
+        via_link = resolve_folder(str(link / "a"), str(link))
+        via_real = resolve_folder(str(real / "a"), str(link))
+        assert via_link == via_real == os.path.realpath(real / "a")
+
+    def test_symlink_inside_pointing_outside_raises(self, tmp_path):
+        out = tmp_path / "out"
+        out.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        os.symlink(outside, out / "escape")
+        with pytest.raises(ValueError, match="escape"):
+            resolve_folder("escape", str(out))
+        with pytest.raises(ValueError, match="output"):
+            resolve_folder(str(out / "escape" / "deeper"), str(out))
+
+
+class TestLatentFilename:
+    def test_combines_parts(self):
+        assert latent_filename(" shot ", " _a ") == "shot_a.safetensors"
+
+    def test_empty_uses_random(self):
+        assert re.match(r"^latent_[0-9a-f]{16}\.safetensors$", latent_filename("", ""))
+
+
+class TestSaveLoad:
+    def test_round_trip_with_extras(self, tmp_path):
+        samples = torch.randn(2, 4, 8, 8).transpose(2, 3)
+        assert not samples.is_contiguous()
+        mask = torch.ones(2, 1, 8, 8)
+        path = save_latent(
+            {"samples": samples, "noise_mask": mask, "batch_index": [3, 5]},
+            str(tmp_path),
+            "a.safetensors",
+        )
+        assert path == str(tmp_path / "a.safetensors")
+        loaded = load_latent(path)
+        assert torch.equal(loaded["samples"], samples)
+        assert torch.equal(loaded["noise_mask"], mask)
+        assert loaded["batch_index"] == [3, 5]
+        assert isinstance(loaded["batch_index"], list)
+        assert all(isinstance(i, int) for i in loaded["batch_index"])
+
+    def test_samples_only(self, tmp_path):
+        path = save_latent(
+            {"samples": torch.zeros(1, 4, 2, 2)}, str(tmp_path), "b.safetensors"
+        )
+        assert set(load_latent(path)) == {"samples"}
+
+    def test_no_tmp_left_and_overwrite(self, tmp_path):
+        save_latent(
+            {"samples": torch.zeros(1, 4, 2, 2)}, str(tmp_path), "c.safetensors"
+        )
+        path = save_latent(
+            {"samples": torch.ones(1, 4, 2, 2)}, str(tmp_path), "c.safetensors"
+        )
+        assert sorted(os.listdir(tmp_path)) == ["c.safetensors"]
+        assert torch.equal(load_latent(path)["samples"], torch.ones(1, 4, 2, 2))
+
+    def test_creates_folder(self, tmp_path):
+        target = tmp_path / "new" / "deep"
+        save_latent({"samples": torch.zeros(1, 4, 2, 2)}, str(target), "d.safetensors")
+        assert (target / "d.safetensors").exists()
+
+    def test_missing_samples_raises(self, tmp_path):
+        with pytest.raises(ValueError, match="samples"):
+            save_latent({}, str(tmp_path), "e.safetensors")
+
+    def test_crt_format_loads(self, tmp_path):
+        t = torch.randn(1, 4, 2, 2)
+        p = str(tmp_path / "crt.safetensors")
+        save_file({"latent": t}, p)
+        loaded = load_latent(p)
+        assert set(loaded) == {"samples"}
+        assert torch.equal(loaded["samples"], t)
+
+    def test_load_without_latent_key_raises(self, tmp_path):
+        p = str(tmp_path / "bad.safetensors")
+        save_file({"other": torch.zeros(1)}, p)
+        with pytest.raises(ValueError, match="bad.safetensors"):
+            load_latent(p)
+
+
+class TestLatentFiles:
+    @pytest.fixture
+    def folder(self, tmp_path):
+        for name, mtime in (("f2", 200), ("f10", 300), ("f1", 100)):
+            p = tmp_path / f"{name}.safetensors"
+            p.write_bytes(b"x")
+            os.utime(p, ns=(mtime * 10**9, mtime * 10**9))
+        (tmp_path / "notes.json").write_text("{}")
+        (tmp_path / "x.safetensors.tmp").write_bytes(b"x")
+        (tmp_path / "sub.safetensors").mkdir()
+        return tmp_path
+
+    def names(self, paths):
+        return [os.path.basename(p) for p in paths]
+
+    def test_date_newest_first(self, folder):
+        got = latent_files(str(folder), "date", False)
+        assert self.names(got) == [
+            "f10.safetensors",
+            "f2.safetensors",
+            "f1.safetensors",
+        ]
+        assert os.path.isabs(got[0])
+
+    def test_date_oldest_first(self, folder):
+        got = latent_files(str(folder), "date", True)
+        assert self.names(got) == [
+            "f1.safetensors",
+            "f2.safetensors",
+            "f10.safetensors",
+        ]
+
+    def test_date_ties_use_natural_name(self, tmp_path):
+        for name in ("t10", "t2"):
+            p = tmp_path / f"{name}.safetensors"
+            p.write_bytes(b"x")
+            os.utime(p, ns=(5 * 10**9, 5 * 10**9))
+        got = latent_files(str(tmp_path), "date", False)
+        assert self.names(got) == ["t2.safetensors", "t10.safetensors"]
+
+    def test_name_order(self, folder):
+        assert self.names(latent_files(str(folder), "name", False)) == [
+            "f1.safetensors",
+            "f2.safetensors",
+            "f10.safetensors",
+        ]
+        assert self.names(latent_files(str(folder), "name", True)) == [
+            "f10.safetensors",
+            "f2.safetensors",
+            "f1.safetensors",
+        ]
+
+    def test_missing_folder(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            latent_files(str(tmp_path / "nope"), "date", False)
+
+    def test_empty_folder(self, tmp_path):
+        with pytest.raises(FileNotFoundError, match=re.escape(str(tmp_path))):
+            latent_files(str(tmp_path), "date", False)
+
+    def test_bad_sort(self, folder):
+        with pytest.raises(ValueError, match="alphabetical"):
+            latent_files(str(folder), "alphabetical", False)
