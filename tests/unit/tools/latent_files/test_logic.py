@@ -334,6 +334,40 @@ class TestHardening:
         assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~mask
         assert after == mask
 
+    def test_saved_file_mode_comes_from_a_probe_file(self, tmp_path, monkeypatch):
+        probes = []
+        real_open = os.open
+
+        def narrowed_open(path, flags, mode=0o777, **kwargs):
+            parent = os.path.basename(os.path.dirname(str(path)))
+            if parent.startswith(".kiko-") and flags & os.O_EXCL:
+                probes.append(mode)
+                mode = 0o604
+            return real_open(path, flags, mode, **kwargs)
+
+        previous = os.umask(0o022)
+        try:
+            monkeypatch.setattr(os, "open", narrowed_open)
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        finally:
+            os.umask(previous)
+        assert probes == [0o666]
+        assert stat.S_IMODE((tmp_path / "a.safetensors").stat().st_mode) == 0o604
+        assert os.listdir(tmp_path) == ["a.safetensors"]
+
+    def test_save_never_touches_the_process_umask(self, tmp_path, monkeypatch):
+        def forbidden(_mask):
+            raise AssertionError("os.umask is process-wide")
+
+        real_umask = os.umask
+        previous = real_umask(0o027)
+        try:
+            monkeypatch.setattr(os, "umask", forbidden)
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        finally:
+            real_umask(previous)
+        assert stat.S_IMODE((tmp_path / "a.safetensors").stat().st_mode) == 0o640
+
     def test_long_filename_saves(self, tmp_path):
         name = latent_filename("n" * 236, "")
         path = save_latent({"samples": torch.ones(1)}, str(tmp_path), name)

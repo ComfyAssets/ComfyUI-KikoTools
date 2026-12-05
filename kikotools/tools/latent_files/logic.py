@@ -3,6 +3,7 @@
 import contextlib
 import os
 import secrets
+import stat
 import tempfile
 from typing import Any, Dict, List
 
@@ -16,6 +17,7 @@ SORT_CHOICES = ("date", "name")
 EXTENSION = ".safetensors"
 TEMP_DIR_PREFIX = ".kiko-"
 TEMP_NAME = "latent" + EXTENSION
+PROBE_NAME = "mode-probe"
 
 
 def resolve_folder(folder: str, output_dir: str) -> str:
@@ -63,13 +65,17 @@ def latent_filename(filename: str, suffix: str) -> str:
     return f"{filename}{suffix}{EXTENSION}"
 
 
-def _current_umask() -> int:
-    """Return the process umask. Reading it means setting it, then restoring."""
-    # The stand-in is strict, so a file another thread creates meanwhile is
-    # never more open than intended.
-    mask = os.umask(0o077)
-    os.umask(mask)
-    return mask
+def _default_file_mode(private_dir: str) -> int:
+    """Return the permissions an ordinary new file gets in private_dir."""
+    # Asking with a probe file leaves the umask alone: it is shared by every
+    # thread in the server, so changing it even briefly affects their files.
+    probe = os.path.join(private_dir, PROBE_NAME)
+    os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+    try:
+        return stat.S_IMODE(os.stat(probe).st_mode)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(probe)
 
 
 def _write_atomically(tensors: Dict[str, torch.Tensor], final_path: str) -> None:
@@ -80,7 +86,7 @@ def _write_atomically(tensors: Dict[str, torch.Tensor], final_path: str) -> None
     temp_path = os.path.join(temp_dir, TEMP_NAME)
     try:
         safetensors.torch.save_file(tensors, temp_path)
-        os.chmod(temp_path, 0o666 & ~_current_umask())
+        os.chmod(temp_path, _default_file_mode(temp_dir))
         os.replace(temp_path, final_path)
     finally:
         with contextlib.suppress(OSError):
