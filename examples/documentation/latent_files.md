@@ -12,12 +12,12 @@ Writes the latent to a `.safetensors` file and passes the latent on unchanged. I
 |-------|------|---------|-------|
 | `latent` | LATENT | | The latent to save |
 | `folder` | STRING | empty | Folder to save into. Must not be empty |
-| `filename` | STRING | `latent` | Plain name, no path parts. If empty, a random name is used |
-| `suffix` | STRING | empty | Plain name, no path parts. Added after the filename |
+| `filename` | STRING | `latent` | Plain name, no path parts. Surrounding spaces are trimmed. If empty, a random name is used |
+| `suffix` | STRING | empty | Plain name, no path parts. Surrounding spaces are trimmed. Added after the filename |
 
 The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written under a temporary name and then renamed, so a half-written file is never picked up by the loader.
 
-The file holds the `samples` tensor. A `noise_mask` and a `batch_index` are saved too when the latent has them.
+The latent is stored in the file under the key `latent`. This is the key CRT files use too. A `noise_mask` and a `batch_index` are also saved when the latent has them.
 
 ## Kiko Load Latest Latent
 
@@ -27,7 +27,7 @@ Loads one latent file from a folder and outputs it.
 |-------|------|---------|-------|
 | `folder` | STRING | empty | Folder to read from. Must not be empty |
 | `sort_by` | `date` or `name` | `date` | `date` uses the file's modified time. `name` uses natural order, so `scene2` comes before `scene10` |
-| `oldest_first` | BOOLEAN | off | Off picks the newest file, or the last name. On picks the oldest file, or the first name |
+| `oldest_first` | BOOLEAN | off | Off picks the newest file (`date`) or the first name (`name`). On picks the oldest file or the last name. For `name`, on reverses the order |
 
 Only `*.safetensors` files directly in the folder count. Sub folders, `.json` files and temporary files are ignored.
 
@@ -48,7 +48,7 @@ Both nodes use the same rule for `folder`:
 
 ## Files from CRT nodes
 
-Files saved by the CRT `SaveLatentWithPath` node load unchanged. The file layout is the same.
+Files saved by the CRT `SaveLatentWithPath` node load unchanged. The latent is stored under the same key, `latent`, so the file layout is the same.
 
 ## Moving from the CRT nodes
 
