@@ -128,6 +128,9 @@ switching, workflow persistence and cleanup. See the retained
 | [🫶 Character Hint (Female / Male)](#-character-hint-female--male) | Build a character description from dropdowns, for the H3 Reference Prompter | 🧠 Prompts |
 | [⏱️ Workflow Timer](#️-workflow-timer) | Real-time execution timer with customizable display | 🛠️ Utils |
 | [🗂️ Project File Path](#️-project-file-path) | Build safe, organized save prefixes like `MyProject/images/image` | 🛠️ Utils |
+| [💾 Kiko Save Latent To Folder / 📂 Kiko Load Latest Latent](#-kiko-save-latent-to-folder--kiko-load-latest-latent) | Save a latent to a folder in the output folder and load the newest one back | 📦 Latents |
+| [🔁 Kiko Boolean Invert](#-kiko-boolean-invert) | Output the opposite of a BOOLEAN | 🛠️ Utils |
+| [🔀 Kiko String To Combo](#-kiko-string-to-combo) | Split a string and output one part, for a combo input | 🛠️ Utils |
 
 ### 🧰 xyz-helpers Tools
 
@@ -667,6 +670,20 @@ Two nodes that build a short character description from dropdowns. The output is
 
 Example workflow: [character_hint_example.json](examples/workflows/character_hint_example.json) · [Light theme screenshot](docs/screenshots/character-hint/light.png). It needs only KikoTools: a draft, a Character Hint node and the prompter, with the hint and the prompt shown in Display Text nodes. It does not draw an image. For the full character sheet setup with the hint wired in, see [h3_reference_prompter_charsheet_test.json](examples/workflows/h3_reference_prompter_charsheet_test.json).
 
+#### 💾 Kiko Save Latent To Folder / 📂 Kiko Load Latest Latent
+Save a latent to a `.safetensors` file in a folder, and load the newest file from a folder. They replace the CRT nodes `SaveLatentWithPath` and `LoadLastLatent`. Full guide: [latent_files.md](examples/documentation/latent_files.md).
+
+- **Folder**: relative to ComfyUI's output folder. An absolute path works only inside the output folder. Anything outside it raises an error
+- **Save**: inputs are `latent`, `folder`, `filename` and `suffix`. `filename` and `suffix` must be plain names, with no path parts. The latent passes through unchanged
+- **Load**: inputs are `folder`, `sort_by` (`date` or `name`) and `oldest_first`. It raises an error when the folder is missing or holds no `.safetensors` files
+- **CRT files**: files saved by the CRT node load unchanged
+
+#### 🔁 Kiko Boolean Invert
+Outputs the opposite of a BOOLEAN. It has one BOOLEAN input, `value`, and one BOOLEAN output, so bypassing the node passes the input through. It replaces the CRT node `BooleanInvert`.
+
+#### 🔀 Kiko String To Combo
+Splits `string` on `separator` (default `$`) and outputs the part at `index`. The output is a wildcard, so it connects to a combo input. An index past the end gives the last part. If the separator is not in the string, the string is output unchanged. It replaces the logicutils node `StringListToCombo`. Full guide: [string_to_combo.md](examples/documentation/string_to_combo.md).
+
 #### ⏱️ Workflow Timer
 Real-time execution timer that displays workflow duration with millisecond precision.
 
@@ -1085,6 +1102,9 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **Kiko Prompt Enhancer** | Rewrite a short prompt in a base model's preferred style with a local LLM | ✅ Complete | [Docs](#-kiko-prompt-enhancer) |
 | **H3 Reference Prompter** | Write one long MiniMax H3 prompt from a draft and reference pictures | ✅ Complete | [Docs](examples/documentation/h3_reference_prompter.md) |
 | **Character Hint (Female / Male)** | Build a character description from dropdowns | ✅ Complete | [Docs](examples/documentation/character_hint.md) |
+| **Kiko Save Latent To Folder / Kiko Load Latest Latent** | Save a latent to a folder and load the newest one back | ✅ Complete | [Docs](examples/documentation/latent_files.md) |
+| **Kiko Boolean Invert** | Output the opposite of a BOOLEAN | ✅ Complete | [Docs](#-kiko-boolean-invert) |
+| **Kiko String To Combo** | Split a string and output one part | ✅ Complete | [Docs](examples/documentation/string_to_combo.md) |
 | **Model Recommended Settings** | Steps, CFG, sampler and scheduler from a model's Civitai info | ✅ Complete | [Docs](#-model-recommended-settings) |
 | **Checkpoint Folder Iterator** | One checkpoint or diffusion model per queued run, from a folder | ✅ Complete | [Docs](#-checkpoint-folder-iterator) |
 | **Model Compare Sheet** | Labeled grid of a model sweep, one tile per run | ✅ Complete | [Docs](#-model-compare-sheet) |

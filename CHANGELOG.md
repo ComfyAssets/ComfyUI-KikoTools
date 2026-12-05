@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Kiko Boolean Invert in 🫶 ComfyAssets/🛠️ Utils. Replaces the CRT node
+  `BooleanInvert`.
+- Kiko String To Combo in 🫶 ComfyAssets/🛠️ Utils. Replaces the logicutils
+  node `StringListToCombo`.
+- Kiko Save Latent To Folder in 🫶 ComfyAssets/📦 Latents. Replaces the CRT
+  node `SaveLatentWithPath`. The folder must be inside ComfyUI's output
+  folder. Files saved by the CRT node load unchanged.
+- Kiko Load Latest Latent in 🫶 ComfyAssets/📦 Latents. Replaces the CRT node
+  `LoadLastLatent`. It raises an error when the folder is missing or holds no
+  latent files.
+
 ## 1.11.2
 
 ### Changed

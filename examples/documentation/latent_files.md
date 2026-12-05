@@ -1,0 +1,64 @@
+# Kiko Save Latent To Folder and Kiko Load Latest Latent
+
+Two nodes that save a latent to disk and load the newest one back. They replace the CRT nodes `SaveLatentWithPath` and `LoadLastLatent`.
+
+**Category:** 🫶 ComfyAssets/📦 Latents
+
+## Kiko Save Latent To Folder
+
+Writes the latent to a `.safetensors` file and passes the latent on unchanged. It is an output node, so it runs without anything connected to its output.
+
+| Input | Type | Default | Notes |
+|-------|------|---------|-------|
+| `latent` | LATENT | | The latent to save |
+| `folder` | STRING | empty | Folder to save into. Must not be empty |
+| `filename` | STRING | `latent` | Plain name, no path parts. If empty, a random name is used |
+| `suffix` | STRING | empty | Plain name, no path parts. Added after the filename |
+
+The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written under a temporary name and then renamed, so a half-written file is never picked up by the loader.
+
+The file holds the `samples` tensor. A `noise_mask` and a `batch_index` are saved too when the latent has them.
+
+## Kiko Load Latest Latent
+
+Loads one latent file from a folder and outputs it.
+
+| Input | Type | Default | Notes |
+|-------|------|---------|-------|
+| `folder` | STRING | empty | Folder to read from. Must not be empty |
+| `sort_by` | `date` or `name` | `date` | `date` uses the file's modified time. `name` uses natural order, so `scene2` comes before `scene10` |
+| `oldest_first` | BOOLEAN | off | Off picks the newest file, or the last name. On picks the oldest file, or the first name |
+
+Only `*.safetensors` files directly in the folder count. Sub folders, `.json` files and temporary files are ignored.
+
+The node raises an error when the folder does not exist, or when it holds no `.safetensors` files. It also raises when the file has no `latent` tensor. Plan for this on the first run of a workflow that loads before it saves.
+
+The node runs again when the chosen file changes.
+
+## The folder rule
+
+Both nodes use the same rule for `folder`:
+
+- A relative path is read from ComfyUI's output folder. `latents/run1` means `output/latents/run1`.
+- An absolute path works only if it is inside the output folder.
+- A path outside the output folder raises an error. So does a link inside the output folder that points outside it.
+- If the output folder is itself a link, paths inside it still work.
+
+`filename` and `suffix` must be plain names. A `/`, a `\`, `..` or an absolute path in either one raises an error.
+
+## Files from CRT nodes
+
+Files saved by the CRT `SaveLatentWithPath` node load unchanged. The file layout is the same.
+
+## Moving from the CRT nodes
+
+| CRT input | Kiko input |
+|-----------|------------|
+| `folder_path` and `subfolder_name` (Save, Load) | One `folder`. Join the two with `/` |
+| `invert_order` (Load) | `oldest_first` |
+| `alphabetical` (Load) | `sort_by` set to `name` |
+
+## Example
+
+1. Connect a sampler's latent to Kiko Save Latent To Folder. Set `folder` to `latents/story`, `filename` to `scene` and `suffix` to `_01`. This writes `output/latents/story/scene_01.safetensors`.
+2. In a later run, set Kiko Load Latest Latent `folder` to `latents/story`. It outputs the newest file in that folder.
