@@ -2,8 +2,10 @@
 
 import os
 import re
+import stat
 
 import pytest
+import safetensors.torch
 import torch
 from safetensors.torch import save_file
 
@@ -262,28 +264,92 @@ class TestHardening:
             str(folder / "real.safetensors")
         ]
 
-    def test_planted_tmp_symlink_is_not_followed(self, tmp_path):
-        sentinel = tmp_path / "sentinel.bin"
+    def test_planted_symlinks_are_not_followed(self, tmp_path):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        sentinel = outside / "latent.safetensors"
         sentinel.write_bytes(b"keep me")
         folder = tmp_path / "lat"
         folder.mkdir()
         os.symlink(sentinel, folder / "shot.safetensors.tmp")
+        os.symlink(outside, folder / ".kiko-x")
         path = save_latent(
             {"samples": torch.ones(1, 4, 2, 2)}, str(folder), "shot.safetensors"
         )
         assert sentinel.read_bytes() == b"keep me"
+        assert os.listdir(outside) == ["latent.safetensors"]
         assert torch.equal(load_latent(path)["samples"], torch.ones(1, 4, 2, 2))
 
     def test_failed_write_leaves_no_temp_and_reraises(self, tmp_path, monkeypatch):
-        import kikotools.tools.latent_files.logic as logic
-
-        def boom(_tensors):
+        def boom(_tensors, filename):
+            with open(filename, "wb") as handle:
+                handle.write(b"half")
             raise RuntimeError("disk on fire")
 
-        monkeypatch.setattr(logic, "save_bytes", boom)
+        monkeypatch.setattr(safetensors.torch, "save_file", boom)
         with pytest.raises(RuntimeError, match="disk on fire"):
             save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
         assert os.listdir(tmp_path) == []
+
+    def test_successful_save_leaves_only_the_latent(self, tmp_path):
+        save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+        assert os.listdir(tmp_path) == ["a.safetensors"]
+
+    def test_save_streams_to_a_temp_dir_inside_folder(self, tmp_path, monkeypatch):
+        def no_bytes(*_a, **_k):
+            raise AssertionError("whole file serialised in memory")
+
+        seen = []
+        real_save_file = safetensors.torch.save_file
+
+        def spy(tensors, filename):
+            parent = os.path.dirname(filename)
+            seen.append((filename, os.stat(parent).st_mode & 0o777))
+            real_save_file(tensors, filename)
+
+        monkeypatch.setattr(safetensors.torch, "save", no_bytes)
+        monkeypatch.setattr(safetensors.torch, "save_file", spy)
+        save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
+
+        assert len(seen) == 1
+        filename, dir_mode = seen[0]
+        temp_dir = os.path.dirname(filename)
+        assert os.path.dirname(temp_dir) == str(tmp_path)
+        assert os.path.basename(temp_dir).startswith(".kiko-")
+        assert dir_mode == 0o700
+
+    @pytest.mark.parametrize("mask", [0o022, 0o027])
+    @pytest.mark.parametrize("existing", [False, True])
+    def test_saved_file_mode_follows_umask(self, tmp_path, mask, existing):
+        target = tmp_path / "a.safetensors"
+        if existing:
+            target.write_bytes(b"old")
+            target.chmod(0o600)
+        previous = os.umask(mask)
+        try:
+            save_latent({"samples": torch.ones(1)}, str(tmp_path), target.name)
+            after = os.umask(mask)
+        finally:
+            os.umask(previous)
+        assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~mask
+        assert after == mask
+
+    def test_long_filename_saves(self, tmp_path):
+        name = latent_filename("n" * 236, "")
+        path = save_latent({"samples": torch.ones(1)}, str(tmp_path), name)
+        assert os.listdir(tmp_path) == [name]
+        assert torch.equal(load_latent(path)["samples"], torch.ones(1))
+
+    def test_loader_ignores_leftover_temp_dir(self, tmp_path):
+        leftover = tmp_path / ".kiko-dead"
+        leftover.mkdir()
+        save_file({"latent": torch.zeros(1)}, str(leftover / "latent.safetensors"))
+        with pytest.raises(FileNotFoundError):
+            latent_files(str(tmp_path), "date", False)
+        save_file({"latent": torch.zeros(1)}, str(tmp_path / "real.safetensors"))
+        assert latent_files(str(tmp_path), "date", False) == [
+            str(tmp_path / "real.safetensors")
+        ]
 
     def test_failed_replace_cleans_temp_and_reraises(self, tmp_path, monkeypatch):
         def bad_replace(*_a):
@@ -294,15 +360,14 @@ class TestHardening:
             save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
         assert os.listdir(tmp_path) == []
 
-    def test_temp_name_never_ends_in_safetensors(self, tmp_path, monkeypatch):
+    def test_temp_file_is_never_directly_in_folder(self, tmp_path, monkeypatch):
         seen = []
         real_replace = os.replace
         monkeypatch.setattr(
             os, "replace", lambda s, d: (seen.append(s), real_replace(s, d))
         )
         save_latent({"samples": torch.ones(1)}, str(tmp_path), "a.safetensors")
-        assert seen and not seen[0].endswith(".safetensors")
-        assert seen[0].endswith(".tmp")
+        assert seen and os.path.dirname(seen[0]) != str(tmp_path)
 
     def test_corrupt_file_names_path(self, tmp_path):
         bad = tmp_path / "bad.safetensors"

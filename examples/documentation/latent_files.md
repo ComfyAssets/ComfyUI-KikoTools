@@ -15,7 +15,7 @@ Writes the latent to a `.safetensors` file and passes the latent on unchanged. I
 | `filename` | STRING | `latent` | Plain name, no path parts. Surrounding spaces are trimmed. If empty, a random name is used |
 | `suffix` | STRING | empty | Plain name, no path parts. Surrounding spaces are trimmed. Added after the filename |
 
-The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written under a unique temporary name (ending in `.tmp`, never `.safetensors`) and then renamed, so a half-written file is never picked up by the loader. A link left at a guessable temporary name is never followed.
+The file is `<filename><suffix>.safetensors`. The folder is created if it does not exist. The file is written straight to disk inside a new, private temporary folder (`.kiko-…`) in the target folder, then moved into place, so a half-written file is never picked up by the loader and a link planted beforehand is never written through. The saved file gets the usual permissions for new files (your umask), also when it replaces an older one.
 
 The latent is stored in the file under the key `latent`. This is the key CRT files use too. A `noise_mask` and a `batch_index` are also saved when the latent has them.
 
@@ -60,5 +60,6 @@ Files saved by the CRT `SaveLatentWithPath` node load unchanged. The latent is s
 
 ## Example
 
-1. Connect a sampler's latent to Kiko Save Latent To Folder. Set `folder` to `latents/story`, `filename` to `scene` and `suffix` to `_01`. This writes `output/latents/story/scene_01.safetensors`.
-2. In a later run, set Kiko Load Latest Latent `folder` to `latents/story`. It outputs the newest file in that folder.
+1. Connect a sampler's latent to Kiko Save Latent To Folder. Set `folder` to `latents/story`, `filename` to `scene` and `suffix` to `_01`.
+2. Connect the save node's `latent` output to something that runs, such as a VAE Decode that feeds Save Image. This writes `output/latents/story/scene_01.safetensors`. Without that connection nothing is saved. If the output goes into a lazy switch, the save runs only when the switch selects that branch.
+3. In a later run, set Kiko Load Latest Latent `folder` to `latents/story`. It outputs the newest file in that folder.

@@ -6,15 +6,16 @@ import secrets
 import tempfile
 from typing import Any, Dict, List
 
+import safetensors.torch
 import torch
 from safetensors.torch import load_file
-from safetensors.torch import save as save_bytes
 
 from ...base.model_folders import natural_sort
 
 SORT_CHOICES = ("date", "name")
 EXTENSION = ".safetensors"
-TEMP_SUFFIX = ".tmp"
+TEMP_DIR_PREFIX = ".kiko-"
+TEMP_NAME = "latent" + EXTENSION
 
 
 def resolve_folder(folder: str, output_dir: str) -> str:
@@ -62,6 +63,32 @@ def latent_filename(filename: str, suffix: str) -> str:
     return f"{filename}{suffix}{EXTENSION}"
 
 
+def _current_umask() -> int:
+    """Return the process umask. Reading it means setting it, then restoring."""
+    # The stand-in is strict, so a file another thread creates meanwhile is
+    # never more open than intended.
+    mask = os.umask(0o077)
+    os.umask(mask)
+    return mask
+
+
+def _write_atomically(tensors: Dict[str, torch.Tensor], final_path: str) -> None:
+    """Stream tensors into a private temp dir beside final_path, then rename."""
+    # mkdtemp creates a new 0700 directory under a short unique name, so nothing
+    # can be planted at the temp path and long file names still fit.
+    temp_dir = tempfile.mkdtemp(dir=os.path.dirname(final_path), prefix=TEMP_DIR_PREFIX)
+    temp_path = os.path.join(temp_dir, TEMP_NAME)
+    try:
+        safetensors.torch.save_file(tensors, temp_path)
+        os.chmod(temp_path, 0o666 & ~_current_umask())
+        os.replace(temp_path, final_path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(temp_path)
+        with contextlib.suppress(OSError):
+            os.rmdir(temp_dir)
+
+
 def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
     """Write the latent atomically (temp file, then rename) and return its path."""
     if "samples" not in latent:
@@ -80,18 +107,7 @@ def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
         raise ValueError(f"Latent file name '{name}' must stay inside {folder}")
 
     os.makedirs(folder, exist_ok=True)
-    data = save_bytes(tensors)
-    # mkstemp creates the file with O_EXCL under a unique name, so a planted
-    # symlink at a predictable temp path is never followed.
-    fd, temp_path = tempfile.mkstemp(dir=folder, prefix=name + ".", suffix=TEMP_SUFFIX)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        os.replace(temp_path, final_path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.remove(temp_path)
-        raise
+    _write_atomically(tensors, final_path)
     return final_path
 
 
