@@ -37,12 +37,26 @@ def resolve_folder(folder: str, output_dir: str) -> str:
     return real_folder
 
 
+def _reject_path_like(value: str, label: str) -> None:
+    """Raise ValueError when value could point outside the target folder."""
+    separators = {"/", "\\", os.sep}
+    if os.altsep:
+        separators.add(os.altsep)
+    if any(sep in value for sep in separators) or value == ".." or os.path.isabs(value):
+        raise ValueError(
+            f"Latent {label} '{value}' must be a plain name without path parts"
+        )
+
+
 def latent_filename(filename: str, suffix: str) -> str:
     """Build the safetensors file name, using a random name when empty."""
     filename = filename.strip()
+    suffix = suffix.strip()
+    _reject_path_like(filename, "filename")
+    _reject_path_like(suffix, "suffix")
     if not filename:
         filename = f"latent_{secrets.token_hex(8)}"
-    return f"{filename}{suffix.strip()}{EXTENSION}"
+    return f"{filename}{suffix}{EXTENSION}"
 
 
 def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
@@ -58,8 +72,11 @@ def save_latent(latent: Dict[str, Any], folder: str, name: str) -> str:
             list(latent["batch_index"]), dtype=torch.int64
         )
 
-    os.makedirs(folder, exist_ok=True)
     final_path = os.path.join(folder, name)
+    if os.path.dirname(os.path.realpath(final_path)) != os.path.realpath(folder):
+        raise ValueError(f"Latent file name '{name}' must stay inside {folder}")
+
+    os.makedirs(folder, exist_ok=True)
     temp_path = final_path + TEMP_SUFFIX
     try:
         save_file(tensors, temp_path)

@@ -199,3 +199,34 @@ class TestLatentFiles:
     def test_bad_sort(self, folder):
         with pytest.raises(ValueError, match="alphabetical"):
             latent_files(str(folder), "alphabetical", False)
+
+
+class TestNameContainment:
+    @pytest.mark.parametrize(
+        "filename,suffix",
+        [
+            ("../../escaped", ""),
+            ("a/b", ""),
+            ("/tmp/abs", ""),
+            ("shot", "/../x"),
+            ("a\\b", ""),
+            ("shot", "..\\x"),
+            ("..", ""),
+        ],
+    )
+    def test_latent_filename_rejects_path_parts(self, filename, suffix):
+        with pytest.raises(ValueError, match="plain name"):
+            latent_filename(filename, suffix)
+
+    def test_dotted_plain_name_allowed(self):
+        assert latent_filename("shot..v2", "") == "shot..v2.safetensors"
+
+    def test_save_latent_rejects_escaping_name_and_writes_nothing(self, tmp_path):
+        folder = tmp_path / "out" / "lat"
+        for name in ("../../escaped.safetensors", "sub/x.safetensors"):
+            with pytest.raises(ValueError, match="must stay inside"):
+                save_latent({"samples": torch.zeros(1, 4, 2, 2)}, str(folder), name)
+        absolute = str(tmp_path / "abs.safetensors")
+        with pytest.raises(ValueError, match="must stay inside"):
+            save_latent({"samples": torch.zeros(1, 4, 2, 2)}, str(folder), absolute)
+        assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == []

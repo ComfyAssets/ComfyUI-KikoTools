@@ -99,3 +99,10 @@ def test_registered():
         kikotools.NODE_DISPLAY_NAME_MAPPINGS["KikoLoadLatestLatent"]
         == "Kiko Load Latest Latent"
     )
+
+
+@pytest.mark.parametrize("filename", ["../../escaped", "a/b", "a\\b"])
+def test_save_node_rejects_escaping_filename(out_dir, filename):
+    with pytest.raises(ValueError, match="plain name"):
+        KikoSaveLatentToFolderNode().save(make_latent(1), "lat", filename, "")
+    assert [p for p in out_dir.rglob("*") if p.is_file()] == []
