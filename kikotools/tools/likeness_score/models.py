@@ -1,0 +1,94 @@
+"""The two model files: pinned, checked by SHA-256, downloaded on first use.
+
+Both sets of weights are for non-commercial research use and are never bundled.
+"""
+
+import os
+from typing import List, NamedTuple, Set, Tuple
+
+from ..model_downloader.base import sha256_of_file
+from ..model_downloader.huggingface import HuggingFaceDownloader
+
+FOLDER_NAME = "face_identity"
+
+
+class ModelFile(NamedTuple):
+    """A file in a Hugging Face repository at a fixed revision."""
+
+    name: str  # the name it is saved under
+    repo: str
+    revision: str
+    path: str  # inside the repository
+    sha256: str
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.path}"
+
+
+DETECTOR = ModelFile(
+    name="det_10g.onnx",
+    repo="public-data/insightface",
+    # pragma: allowlist nextline secret
+    revision="33c1063c49c785b7652d3fd529f86fa4f149392b",
+    path="models/buffalo_l/det_10g.onnx",
+    # pragma: allowlist nextline secret
+    sha256="5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+)
+ADAFACE = ModelFile(
+    name="adaface_vit_base_webface4m.safetensors",
+    repo="minchul/cvlface_adaface_vit_base_webface4m",
+    # pragma: allowlist nextline secret
+    revision="c6fed2ff09ac0a29cccc72c09127ad7b4bd3fa9e",
+    path="model.safetensors",
+    # pragma: allowlist nextline secret
+    sha256="5fafd6b7d599a3ede5fac5bd1d01ad05e9e93e89b39b7687d4a3bc93ff2aebc0",
+)
+
+# (path, size, modification time) of every file whose hash was right.
+_verified: Set[Tuple[str, int, int]] = set()
+
+
+def model_folders() -> List[str]:
+    """Register models/face_identity and return every folder under that name."""
+    import folder_paths
+
+    folder_paths.add_model_folder_path(
+        FOLDER_NAME, os.path.join(folder_paths.models_dir, FOLDER_NAME)
+    )
+    return list(folder_paths.get_folder_paths(FOLDER_NAME))
+
+
+def ensure_model(model: ModelFile) -> str:
+    """Path of the verified file, downloading it when no folder has it."""
+    folders = model_folders()
+    for folder in folders:
+        path = os.path.join(folder, model.name)
+        if os.path.isfile(path):
+            _verify(path, model)
+            return path
+    downloader = HuggingFaceDownloader()
+    downloader.expected_sha256 = model.sha256
+    downloader.download(model.url, folders[0], filename=model.name)
+    path = os.path.join(folders[0], model.name)
+    _verified.add(_signature(path))
+    return path
+
+
+def _signature(path: str) -> Tuple[str, int, int]:
+    stat = os.stat(path)
+    return path, stat.st_size, stat.st_mtime_ns
+
+
+def _verify(path: str, model: ModelFile) -> None:
+    """Hash a file that was already there, once per process while it is unchanged."""
+    signature = _signature(path)
+    if signature in _verified:
+        return
+    actual = sha256_of_file(path)
+    if actual != model.sha256:
+        raise ValueError(
+            f"{path} is not the expected file: its SHA-256 is {actual}, not "
+            f"{model.sha256}. Delete it to download the right one."
+        )
+    _verified.add(signature)
