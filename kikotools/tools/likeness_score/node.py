@@ -10,6 +10,23 @@ from .models import ADAFACE, DETECTOR, ensure_model
 from .runtime import OPTIONAL_PACKAGES, require
 
 
+def require_images(**batches: torch.Tensor) -> None:
+    """Refuse a batch of nothing."""
+    for name, batch in batches.items():
+        if batch.shape[0] == 0:
+            raise ValueError(f"'{name}' has no images")
+
+
+def require_picked(**batches: torch.Tensor) -> None:
+    """Refuse the 1x1 image the Local Image Loader gives when nothing is picked."""
+    for name, batch in batches.items():
+        if tuple(batch.shape[1:3]) == (1, 1):
+            raise ValueError(
+                f"'{name}' is a 1x1 image, which is what the Local Image Loader "
+                "gives when nothing is picked. Pick images in the loader."
+            )
+
+
 class KikoLikenessScoreNode(ComfyAssetsBaseNode):
     """Score how close the face in each image is to a person's reference photos."""
 
@@ -84,9 +101,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         annotate: bool,
         labels: Optional[str] = None,
     ) -> Tuple[torch.Tensor, List[float], str, int]:
-        for name, batch in (("reference", reference), ("images", images)):
-            if batch.shape[0] == 0:
-                raise ValueError(f"'{name}' has no images")
+        require_images(reference=reference, images=images)
+        require_picked(reference=reference)
         names = image_names(labels, images.shape[0])
         for module in OPTIONAL_PACKAGES:
             require(module)

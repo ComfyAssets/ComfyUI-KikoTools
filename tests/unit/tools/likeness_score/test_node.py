@@ -7,6 +7,7 @@ import torch
 
 from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 from kikotools.tools.likeness_score import KikoLikenessScoreNode, node
+from kikotools.tools.local_image_loader.logic import create_empty_tensor
 
 
 @pytest.fixture
@@ -114,6 +115,15 @@ def test_an_empty_batch_is_refused(scored, empty):
 
     with pytest.raises(ValueError, match=f"'{empty}' has no images"):
         KikoLikenessScoreNode().score(**batches, annotate=True)
+
+
+def test_a_loader_with_nothing_picked_is_refused(scored):
+    nothing_picked = create_empty_tensor()
+
+    with pytest.raises(ValueError, match="'reference' .*[Pp]ick images"):
+        KikoLikenessScoreNode().score(nothing_picked, torch.rand(1, 8, 8, 3), True)
+
+    assert "score" not in scored
 
 
 @pytest.mark.parametrize("package", ["cv2", "onnxruntime"])
