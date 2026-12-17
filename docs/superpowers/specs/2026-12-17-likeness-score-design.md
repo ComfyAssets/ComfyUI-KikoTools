@@ -2,7 +2,7 @@
 
 Requested on 2026-12-17.
 
-Amended the same day to fit this repo and to match what Fizgig actually runs.
+Amended the same day to fit this repo and to match what Fizgig actually runs, and again after 1.12.0 to add the `face` option.
 
 ## Problem
 
@@ -38,6 +38,7 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
 - `annotate`, BOOLEAN, default true: print the score on each output image.
 
 - `style_reference`, optional IMAGE: the pictures whose look the images are compared with, normally the training set. The Local Image Loader's `refs_preview` output gives up to 256 picked images as one batch. Without this input there is no style score and DINOv2 is neither downloaded nor loaded.
+- `face`, optional dropdown, "largest" (default) or "best match": which face of an image is scored. It is the last input, so the widget values in saved workflows keep their places. A call without it means "largest", and an unknown value is an error.
 
 **Outputs**
 - `images`, IMAGE: the input batch. When `annotate` is on, each image gets a strip added below it with its score, so no pixels are hidden and the output is taller than the input. The strip says "likeness 76%", colored green for match (0.42 or more), yellow for borderline (0.36 or more) and red below that. With a style score the strip has two halves, likeness on the left and "style 97%" on the right, each in its own color. An image with no face says "no face".
@@ -49,7 +50,11 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
 **Behavior**
 - Each reference photo is embedded once per run.
 - A reference without a detectable face fails with an error that names its index. The score is meaningless without it.
-- The score is the mean cosine similarity of the L2-normalized embeddings, using the largest face in each image. That is Fizgig's method.
+- The score is the mean cosine similarity of the L2-normalized embeddings, using the largest face in each image. That is Fizgig's method, and what `face` = "largest" does.
+- With `face` = "best match", every face the detector keeps is embedded and scored against the references, and the image gets the highest of those scores. When only the padded retry finds faces, all faces found in that padded image count. References always use their largest face.
+  - Why: in a picture with several people the largest face can be someone else's, and then the score is theirs. Contact sheets with a second person in the prompt read low although the subject looked right.
+  - The score is never below the "largest" one, because the largest face is one of the candidates. It can flatter an image where a stranger happens to look more like the person, and it is not Fizgig's number, so the two must not be compared. The report names the choice when it is "best match". The strip, the outputs, the thresholds and the style score do not change.
+  - The network is loaded once per run, the faces are embedded one at a time, and the run can be cancelled between faces.
 - The outputs keep the scale of Fizgig's files: `scores` are cosine similarities, at most 1 and slightly below 0 for some strangers, and `style_scores` are 0-1. Only the strip and the report use percentages.
 - The shown likeness is rounded to four decimals before it becomes a percentage, because Fizgig saves four and its gallery rounds what was saved. The `scores` output, the verdict and the ranking use the exact value.
 - A picture with transparency is laid on white before either score, as in Fizgig, so colors hidden under transparent pixels do not count. The annotated output keeps its own alpha.

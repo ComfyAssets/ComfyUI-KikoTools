@@ -410,6 +410,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`labels`** (optional): one label per image, each on its own line, used in the report
 - **`annotate`**: adds a strip with the score in percent below each image, so no pixels are hidden and the output is taller than the input
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
+- **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
 
 | Likeness | Verdict | Strip |
 |----------|---------|-------|
@@ -418,9 +419,11 @@ Scores how close the face in each image is to reference photos of a person, the 
 | below 36% | drift | red |
 | none | no face found | gray |
 
-The likeness is the mean cosine similarity of the image's largest face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
+The likeness is the mean cosine similarity of the image's face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
 
-Only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs, so use prompts with one person to compare checkpoints.
+**Pictures with several people**: with `face` on `largest` only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs. Set `face` to `best match` for such pictures: every face that is found is scored, and the highest score counts. The report says so. Reference photos always count with their largest face.
+
+`best match` gives the same or a higher score than `largest`, never a lower one. It can flatter an image where a stranger happens to look more like the person. It is not Fizgig's number, so do not compare `best match` scores with `largest` scores or with Fizgig's.
 
 **Style score**: how close an image is to the picture set as a whole (texture, palette, line, medium), not who is in it. It is Fizgig's Style score: the similarity to the 8 closest pictures of the set, on a scale where unrelated pictures read about 10%. Its half of the strip is green from 70%, yellow from 40% and red below. To use it:
 
