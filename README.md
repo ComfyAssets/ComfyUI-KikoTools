@@ -19,6 +19,15 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.12.0: Likeness Score
+
+The new [Kiko Likeness Score](#-kiko-likeness-score) tells you by number which
+epoch of a character LoRA looks most like the person. It scores every image's
+face against reference photos with the same method as the Fizgig trainer, adds
+a colored percentage strip below each image and ranks them in a report. Connect
+your training set and it scores the style too. The face models are for
+non-commercial research use only. See the [release notes](CHANGELOG.md).
+
 ## 1.11.0: Character Hint
 
 Two new nodes, [Character Hint (Female) and Character Hint (Male)](#-character-hint-female--male),
@@ -410,6 +419,8 @@ Scores how close the face in each image is to reference photos of a person, the 
 | none | no face found | gray |
 
 The likeness is the mean cosine similarity of the image's largest face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
+
+Only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs, so use prompts with one person to compare checkpoints.
 
 **Style score**: how close an image is to the picture set as a whole (texture, palette, line, medium), not who is in it. It is Fizgig's Style score: the similarity to the 8 closest pictures of the set, on a scale where unrelated pictures read about 10%. Its half of the strip is green from 70%, yellow from 40% and red below. To use it:
 
