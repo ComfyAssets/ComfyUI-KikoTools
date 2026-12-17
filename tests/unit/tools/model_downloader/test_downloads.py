@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from kikotools.tools.model_downloader import base
+from kikotools.tools.model_downloader import base, public_network
 from kikotools.tools.model_downloader.base import (
     BaseDownloader,
     safe_server_filename,
@@ -76,7 +76,7 @@ def out(root):
 @pytest.fixture
 def opener():
     """Patch build_opener; yields (build_opener_mock, opener_mock)."""
-    with patch.object(urllib.request, "build_opener") as build:
+    with patch.object(base, "build_opener") as build:
         op = MagicMock()
         build.return_value = op
         yield build, op
@@ -91,7 +91,10 @@ def make(cls, root, token=None):
 
 class TestValidators:
     @pytest.mark.parametrize(
-        "name", ["", ".", "..", "../x", "a/b", "/etc/passwd", "a\\b", None, "x\x00y"]
+        "name",
+        ["", ".", "..", "../x", "a/b", "/etc/passwd", "a\\b", None, "x\x00y"]
+        + ["con", "NUL.bin", "com1.safetensors", "lpt\u00b9.bin", "nul .bin"]
+        + ["a.bin:b.bin", "C:a.bin", "a.bin.", "a.bin ", "a?.bin", "a\n.bin"],
     )
     def test_validate_filename_rejects(self, name):
         with pytest.raises(ValueError):
@@ -109,6 +112,8 @@ class TestValidators:
             ("ok.bin", "ok.bin"),
             ("..", "dflt"),
             ("dir/", "dflt"),
+            ("aux.bin", "dflt"),
+            ("a.bin:b.bin", "dflt"),
             ("", "dflt"),
             (None, "dflt"),
         ],
@@ -257,17 +262,17 @@ class TestOpenUrl:
         CustomDownloader().open_url(
             urllib.request.Request("https://h/x"), follow_redirects=False
         )
-        assert build.call_args.args == (base._NoRedirectProcessor,)
+        assert build.call_args.args == (False,)
 
     def test_no_redirect_processor_passes_through(self):
         resp = object()
-        assert base._NoRedirectProcessor().http_response(None, resp) is resp
+        assert public_network.NoRedirectProcessor().http_response(None, resp) is resp
 
 
 class TestRedirectHandler:
     def redirect(self, src, dst, headers):
         req = urllib.request.Request(src, headers=headers)
-        return base._SafeRedirectHandler().redirect_request(
+        return public_network.SafeRedirectHandler().redirect_request(
             req, io.BytesIO(), 302, "Found", {}, dst
         )
 
