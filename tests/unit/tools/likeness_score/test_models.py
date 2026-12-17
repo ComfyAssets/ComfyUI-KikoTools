@@ -115,6 +115,35 @@ def test_a_file_in_another_registered_folder_is_used(comfy_folders, requests, tm
     assert requests.urls == []
 
 
+def test_a_download_goes_to_comfyuis_own_folder(comfy_folders, requests, tmp_path):
+    # A folder registered by extra_model_paths.yaml comes first and may be read-only.
+    comfy_folders.add_model_folder_path("face_identity", str(tmp_path / "other"))
+
+    path = models.ensure_model(MODEL)
+
+    assert (tmp_path / "models" / "face_identity" / MODEL.name).samefile(path)
+    assert not (tmp_path / "other").exists()
+
+
+def test_a_file_that_appears_before_the_download_is_not_trusted(
+    comfy_folders, requests, monkeypatch, tmp_path
+):
+    # Another process can write it after the folders were searched. The downloader
+    # then returns the existing file without hashing it.
+    real = HuggingFaceDownloader.should_download
+
+    def should_download(self, file_path, force=False):
+        placed(tmp_path / "models" / "face_identity", b"something else")
+        return real(self, file_path, force)
+
+    monkeypatch.setattr(HuggingFaceDownloader, "should_download", should_download)
+
+    for _ in range(2):
+        with pytest.raises(ValueError, match="SHA-256"):
+            models.ensure_model(MODEL)
+    assert requests.urls == []
+
+
 def test_a_wrong_file_already_there_is_refused_and_kept(
     comfy_folders, requests, tmp_path
 ):

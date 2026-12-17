@@ -49,19 +49,18 @@ ADAFACE = ModelFile(
 _verified: Set[Tuple[str, int, int]] = set()
 
 
-def model_folders() -> List[str]:
-    """Register models/face_identity and return every folder under that name."""
+def model_folders() -> Tuple[str, List[str]]:
+    """Register models/face_identity; return it and every folder under that name."""
     import folder_paths
 
-    folder_paths.add_model_folder_path(
-        FOLDER_NAME, os.path.join(folder_paths.models_dir, FOLDER_NAME)
-    )
-    return list(folder_paths.get_folder_paths(FOLDER_NAME))
+    own = os.path.join(folder_paths.models_dir, FOLDER_NAME)
+    folder_paths.add_model_folder_path(FOLDER_NAME, own)
+    return own, list(folder_paths.get_folder_paths(FOLDER_NAME))
 
 
 def ensure_model(model: ModelFile) -> str:
     """Path of the verified file, downloading it when no folder has it."""
-    folders = model_folders()
+    own_folder, folders = model_folders()
     for folder in folders:
         path = os.path.join(folder, model.name)
         if os.path.isfile(path):
@@ -69,9 +68,13 @@ def ensure_model(model: ModelFile) -> str:
             return path
     downloader = HuggingFaceDownloader()
     downloader.expected_sha256 = model.sha256
-    downloader.download(model.url, folders[0], filename=model.name)
-    path = os.path.join(folders[0], model.name)
-    _verified.add(_signature(path))
+    # Not the first folder: one from extra_model_paths.yaml can be read-only.
+    downloader.download(model.url, own_folder, filename=model.name)
+    path = os.path.join(own_folder, model.name)
+    if downloader.verified_path:
+        _verified.add(_signature(path))
+    else:  # it appeared in the meantime, so the downloader did not hash it
+        _verify(path, model)
     return path
 
 
