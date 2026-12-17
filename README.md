@@ -19,6 +19,18 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.13.0: Allowed folders
+
+**If you load pictures or prompts from your own folders, allow them once after
+this update.** Nodes now only read ComfyUI's own folders and the ones you list in
+`ComfyUI/user/kikotools/allowed_folders.txt`. Folders you had saved in the Local
+Image Loader are already in that file: delete the `#` in front of them. The Model
+Downloader now only connects to public internet addresses.
+
+[Kiko Likeness Score](#-kiko-likeness-score) puts a gold outline around the best
+image, can look for the best-matching face in pictures with several people, and
+can leave a real photo out of the choice. See the [release notes](CHANGELOG.md).
+
 ## 1.12.0: Likeness Score
 
 The new [Kiko Likeness Score](#-kiko-likeness-score) tells you by number which
