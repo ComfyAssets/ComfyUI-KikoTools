@@ -57,7 +57,7 @@ def scan_folder_for_loras(folder_path: str) -> List[str]:
     Scan a folder for LoRA files (.safetensors).
 
     Relative folders are searched in every configured loras root. Absolute
-    folders are matched to a root by real-path containment (so a sibling like
+    folders must be inside a loras root or an allowed folder (a sibling like
     ``loras_backup`` is not mistaken for ``loras``).
 
     Args:
@@ -318,17 +318,12 @@ def get_lora_info(lora_file: str) -> Dict[str, Any]:
 
 def validate_folder_path(folder_path: str) -> bool:
     """
-    Validate that the folder path exists and is accessible.
+    Whether the folder exists in a loras root or an allowed folder.
 
-    Relative paths are accepted if they exist inside any loras root.
+    Raises:
+        FolderNotAllowedError: If it is an absolute path anywhere else.
     """
-    try:
-        if os.path.isabs(folder_path):
-            return os.path.isdir(folder_path)
-
-        return any(
-            os.path.isdir(directory)
-            for directory, _ in resolve_scan_targets(folder_path, "loras")
-        )
-    except Exception:
-        return False
+    return any(
+        os.path.isdir(target.directory)
+        for target in resolve_scan_targets(folder_path, "loras")
+    )

@@ -16,8 +16,8 @@ def list_checkpoint_entries(
 ) -> List[Tuple[str, str]]:
     """(name, absolute_path) pairs for every checkpoint, filtered, in natural order.
 
-    The absolute path is what gets loaded, so folders outside the configured
-    roots of folder_key work too; the name is relative to the root (or to the
+    The absolute path is what gets loaded, so allowed folders outside the
+    configured roots of folder_key work too; the name is relative to the root (or to the
     folder itself when it lives outside every root) and is used for labels.
     """
     entries = scan_model_entries(folder_path, folder_key)

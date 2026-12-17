@@ -77,13 +77,15 @@ class TestParseStrengthErrors:
 
 
 class TestScanContainment:
-    def test_sibling_directory_with_shared_prefix_not_contained(self, tmp_path):
-        loras = tmp_path / "loras"
-        backup = tmp_path / "loras_backup"
+    def test_sibling_directory_with_shared_prefix_not_contained(self, comfy):
+        loras = comfy.models / "loras"
+        backup = comfy.models / "loras_backup"
         _touch(str(loras / "a.safetensors"))
         _touch(str(backup / "b.safetensors"))
-        with _fake_folder_paths(str(loras)):
-            result = scan_folder_for_loras(str(backup))
+        with pytest.raises(ValueError, match="not allowed"):
+            scan_folder_for_loras(str(backup))
+        comfy.allow(backup)
+        result = scan_folder_for_loras(str(backup))
         # Not inside the loras root, so names are relative to the scanned folder
         assert result == ["b.safetensors"]
 

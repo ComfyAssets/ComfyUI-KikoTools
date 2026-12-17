@@ -63,12 +63,11 @@ class TestListCheckpointEntries:
             entries = list_checkpoint_entries("X", "^X/a_", "v2")
         assert [name for name, _ in entries] == ["X/a_v1.safetensors"]
 
-    def test_absolute_folder_outside_roots_keeps_real_paths(self, tmp_path):
-        root = tmp_path / "models" / "checkpoints"
+    def test_allowed_folder_outside_roots_keeps_real_paths(self, tmp_path, comfy):
         elsewhere = tmp_path / "external_drive" / "ckpts"
         _touch(str(elsewhere / "ext_v1.safetensors"))
-        with _fake_checkpoints(root):
-            entries = list_checkpoint_entries(str(elsewhere))
+        comfy.allow(elsewhere)
+        entries = list_checkpoint_entries(str(elsewhere))
         assert entries == [
             ("ext_v1.safetensors", str(elsewhere / "ext_v1.safetensors"))
         ]

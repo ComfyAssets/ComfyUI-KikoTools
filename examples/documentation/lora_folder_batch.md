@@ -25,7 +25,7 @@ This node is based on work from [comfyui-essentials-nodes](https://github.com/cu
 ### Required
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `folder_path` | STRING | "." | Folder path relative to models/loras (or absolute) |
+| `folder_path` | STRING | "." | Folder relative to models/loras, or the full path of a folder in a loras folder or in `ComfyUI/user/kikotools/allowed_folders.txt` |
 | `strength` | STRING | "1.0" | Strength values (see formats below) |
 | `batch_mode` | DROPDOWN | sequential | [sequential, combinatorial] processing mode |
 
@@ -219,7 +219,8 @@ include_pattern: "epoch_0[3-7]0"
 ## Troubleshooting
 
 ### No LoRAs Found
-- Verify folder path (relative to models/loras or use absolute)
+- Verify the folder: relative to models/loras, or a full path
+- "This folder is not allowed": add the folder to `ComfyUI/user/kikotools/allowed_folders.txt` and run again
 - Check file extensions (.safetensors)
 - Test without filters first
 

@@ -4,6 +4,7 @@ from typing import Tuple, Any, Dict
 import hashlib
 import json
 import logging
+from ....base.allowed_folders import FolderNotAllowedError
 from ....base.base_node import ComfyAssetsBaseNode
 from .logic import (
     scan_folder_for_loras,
@@ -39,7 +40,7 @@ class LoRAFolderBatchNode(ComfyAssetsBaseNode):
                         "default": ".",
                         "multiline": False,
                         "dynamicPrompts": False,
-                        "tooltip": "Folder path relative to models/loras (or absolute path)",
+                        "tooltip": "Folder relative to models/loras, or the full path of a folder listed in ComfyUI/user/kikotools/allowed_folders.txt",
                     },
                 ),
                 "strength": (
@@ -142,7 +143,7 @@ class LoRAFolderBatchNode(ComfyAssetsBaseNode):
         Batch process LoRAs from a folder.
 
         Args:
-            folder_path: Folder to scan (relative to models/loras or absolute)
+            folder_path: Folder to scan (relative to models/loras, or an allowed folder)
             strength: Strength values string
             batch_mode: How to batch the LoRAs
             include_pattern: Optional include regex
@@ -291,7 +292,10 @@ class LoRAFolderBatchNode(ComfyAssetsBaseNode):
         relevant inputs, so downstream nodes stay cached otherwise.
         """
         folder_path = str(kwargs.get("folder_path", "."))
-        files = get_lora_file_mtimes(folder_path)
+        try:
+            files = get_lora_file_mtimes(folder_path)
+        except FolderNotAllowedError:  # batch_loras tells the user
+            files = []
         if kwargs.get("include_pattern") or kwargs.get("exclude_pattern"):
             keep = set(
                 filter_loras_by_pattern(
