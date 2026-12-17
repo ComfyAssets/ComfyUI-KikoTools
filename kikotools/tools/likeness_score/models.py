@@ -1,6 +1,7 @@
-"""The two model files: pinned, checked by SHA-256, downloaded on first use.
+"""The model files: pinned, checked by SHA-256, downloaded on first use.
 
-Both sets of weights are for non-commercial research use and are never bundled.
+They are never bundled. The two face models' weights are for non-commercial research
+use; DINOv2-base is Apache-2.0.
 """
 
 import os
@@ -43,6 +44,15 @@ ADAFACE = ModelFile(
     path="model.safetensors",
     # pragma: allowlist nextline secret
     sha256="5fafd6b7d599a3ede5fac5bd1d01ad05e9e93e89b39b7687d4a3bc93ff2aebc0",
+)
+DINOV2 = ModelFile(
+    name="dinov2_base.safetensors",
+    repo="facebook/dinov2-base",
+    # pragma: allowlist nextline secret
+    revision="f9e44c814b77203eaa57a6bdbbd535f21ede1415",
+    path="model.safetensors",
+    # pragma: allowlist nextline secret
+    sha256="d73036b56966966d07975d696bde331762f37297e2f095de8cea0040c3aa0841",
 )
 
 # (path, size, modification time) of every file whose hash was right.

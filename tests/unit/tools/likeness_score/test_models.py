@@ -75,6 +75,12 @@ def test_the_files_are_pinned():
         "https://huggingface.co/minchul/cvlface_adaface_vit_base_webface4m/resolve/"
         "c6fed2ff09ac0a29cccc72c09127ad7b4bd3fa9e/model.safetensors"
     )
+    assert models.DINOV2.url == (
+        "https://huggingface.co/facebook/dinov2-base/resolve/"
+        "f9e44c814b77203eaa57a6bdbbd535f21ede1415/model.safetensors"
+    )
+    assert models.DINOV2.name == "dinov2_base.safetensors"
+    assert models.DINOV2.sha256.startswith("d73036b5")
     assert models.DETECTOR.sha256.startswith("5838f7fe")
     assert models.ADAFACE.sha256.startswith("5fafd6b7")
     assert models.ADAFACE.name == "adaface_vit_base_webface4m.safetensors"
