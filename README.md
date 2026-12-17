@@ -612,7 +612,7 @@ A gallery in the node for picking an image from a local folder and loading it in
 - **`folder` output.** The path of the folder the gallery shows, so you can pick a folder by browsing to it.
 - **Refs for MiniMax H3.** Ctrl-click (Cmd-click on a Mac) images to pick them in order. Each picked image shows its number, and the `Refs: N` bar has a *Clear refs* button. A plain click still selects the single `image` output.
 - **`refs` output.** The picked images, in pick order, for the `refs_bundle` input of Create H3 RefMod in ComfyUI-MiniMaxH3Mod. It takes images only, up to 256.
-- **Saved picks.** The workflow saves the picked image and the refs. When a pick is not in an allowed folder, the panel says so and the run stops. Allow the folder and click ↻, or use *Clear image* or *Clear refs*.
+- **Saved picks.** The workflow saves the picked image and the refs. When a pick is not in an allowed folder, the panel says so and the run stops. Allow the folder and click ↻, or use *Clear image* or *Clear refs*. A saved workflow holds the full paths of the picked images, so check it before you share it.
 - **Ref size.** The first pick sets the size. The node scales each other pick to cover that size and crops the center, the same rule Create H3 RefMod uses.
 - **`refs_preview` output.** The same images as one IMAGE batch, so you can see what Create H3 RefMod will encode. It shares memory with `refs`, so connecting it costs no extra memory.
 
