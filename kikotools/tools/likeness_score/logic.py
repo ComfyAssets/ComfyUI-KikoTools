@@ -76,7 +76,11 @@ def every_face_crops(
     for image in images:
         check_interrupt()
         faces, searched = find_faces(detector, to_bgr(image))
-        crops.append([_rgb_crop(searched, face) for face in faces])
+        image_crops = []
+        for face in faces:
+            check_interrupt()
+            image_crops.append(_rgb_crop(searched, face))
+        crops.append(image_crops)
     return crops
 
 
@@ -139,9 +143,14 @@ def score_images(
             check_interrupt()
             return embed_face(net, crop, device)
 
+        def embed_all(crops: Sequence[np.ndarray]) -> List[np.ndarray]:
+            check_interrupt()  # also for an image without a face
+            return [embed(crop) for crop in crops]
+
         references = [embed(crop) for crop in reference_crops if crop is not None]
-        faces = [[embed(crop) for crop in crops] for crops in image_crops]
-    return similarity_scores(references, faces)
+        # map embeds an image only when its turn to be scored comes, so a cancelled
+        # run stops at the next face.
+        return similarity_scores(references, map(embed_all, image_crops))
 
 
 def verdict(score: float) -> str:

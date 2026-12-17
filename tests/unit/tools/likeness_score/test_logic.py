@@ -259,19 +259,76 @@ def test_best_match_scores_every_face_with_one_network_load(several_faces):
 def test_best_match_can_be_cancelled_between_the_faces_of_an_image(
     several_faces, monkeypatch
 ):
-    checks = []
-
-    def cancel_at_the_third():
-        checks.append(1)
-        if len(checks) == 3:
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(logic, "check_interrupt", cancel_at_the_third)
+    cancel_at(5, monkeypatch)  # the reference, the image, then its third face
 
     with pytest.raises(KeyboardInterrupt):
         logic.score_images([[0.0]], [[0.0, 0.1, 0.2]], "det", "ada", best_match=True)
 
-    assert several_faces.count(("embed", "net")) == 2
+    assert several_faces.count(("embed", "net")) == 3
+
+
+def cancel_at(count, monkeypatch):
+    """Cancel the run at the given interrupt check."""
+    checks = []
+
+    def check():
+        checks.append(1)
+        if len(checks) == count:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(logic, "check_interrupt", check)
+
+
+def test_an_image_without_a_face_can_be_cancelled(fake_models, monkeypatch):
+    cancel_at(2, monkeypatch)  # the first check is for the reference
+
+    with pytest.raises(KeyboardInterrupt):
+        logic.score_images([0.0], [None], "det", "ada")
+
+
+def test_an_image_is_scored_before_the_next_one_is_embedded(several_faces, monkeypatch):
+    # So a cancelled run does not first compare every face of the batch.
+    embedded = []
+    real = logic.similarity_scores
+
+    def similarity_scores(references, images):
+        def seen():
+            for faces in images:
+                embedded.append(several_faces.count(("embed", "net")))
+                yield faces
+
+        return real(references, seen())
+
+    monkeypatch.setattr(logic, "similarity_scores", similarity_scores)
+
+    logic.score_images([[0.0]], [[0.0, 0.1], [0.2]], "det", "ada", best_match=True)
+
+    assert embedded == [3, 4]  # the reference and two faces, then one more
+
+
+def test_cropping_can_be_cancelled_between_the_faces_of_an_image(monkeypatch):
+    cropped = []
+    monkeypatch.setattr(logic, "to_bgr", lambda image: image)
+    monkeypatch.setattr(
+        logic, "find_faces", lambda detector, image: (["a", "b", "c"], image)
+    )
+    monkeypatch.setattr(logic, "_rgb_crop", lambda image, face: cropped.append(face))
+    cancel_at(3, monkeypatch)  # the image, the first face, the second face
+
+    with pytest.raises(KeyboardInterrupt):
+        logic.every_face_crops([np.zeros((1, 1, 3))], None)
+
+    assert cropped == ["a"]
+
+
+def test_the_best_of_only_negative_scores_wins(several_faces):
+    far, farther = np.arccos(-0.6), np.arccos(-0.8)
+
+    scores = logic.score_images(
+        [[0.0]], [[farther, far]], "det", "ada", best_match=True
+    )
+
+    assert scores == pytest.approx([-0.6])
 
 
 def test_a_reference_without_a_face_is_named(fake_models):

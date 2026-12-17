@@ -5,10 +5,10 @@
 ### Added
 
 - Kiko Likeness Score: a `face` option for pictures with several people. With
-  `best match` every face in an image is scored and the highest score counts, so
-  someone closer to the camera no longer takes the score. The default, `largest`,
-  scores the largest face as before, like Fizgig. The two are not comparable:
-  `best match` gives the same or a higher score.
+  `best match` every face that is found in an image is scored and the highest
+  score counts, whatever the size of the face. The default, `largest`, scores the
+  largest face as before, like Fizgig. The two are not comparable: `best match`
+  gives the same or a higher score.
 
 ## 1.12.0
 
