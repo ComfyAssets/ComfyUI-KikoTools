@@ -10,6 +10,7 @@ import torch
 OPTIONAL_PACKAGES = {
     "cv2": "opencv-python-headless",
     "onnxruntime": "onnxruntime-gpu (or onnxruntime on a machine without an NVIDIA GPU)",
+    "transformers": "transformers",
 }
 
 

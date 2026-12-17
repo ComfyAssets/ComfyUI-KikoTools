@@ -72,11 +72,15 @@ class Net(torch.nn.Linear):
         return self
 
 
-def test_a_missing_package_is_named_with_its_install_name(monkeypatch):
-    monkeypatch.setitem(sys.modules, "cv2", None)
+@pytest.mark.parametrize(
+    "module, package",
+    [("cv2", "opencv-python-headless"), ("transformers", "transformers")],
+)
+def test_a_missing_package_is_named_with_its_install_name(monkeypatch, module, package):
+    monkeypatch.setitem(sys.modules, module, None)
 
-    with pytest.raises(ImportError, match="'cv2'.*opencv-python-headless"):
-        runtime.require("cv2")
+    with pytest.raises(ImportError, match=f"'{module}'.*Install {package} "):
+        runtime.require(module)
 
 
 def test_interrupt_check_asks_comfyui(comfy):

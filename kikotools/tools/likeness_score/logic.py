@@ -1,8 +1,9 @@
 """Score faces against reference photos, and show the result.
 
-The score and the verdict limits are Fizgig's (Apache-2.0, see
+The score, the verdict limits and the percentages are Fizgig's (Apache-2.0, see
 THIRD_PARTY_NOTICES.md): the mean cosine similarity of an image's largest face to
-the reference photos, with the cut-offs measured for AdaFace.
+the reference photos, with the cut-offs measured for AdaFace. The optional style
+scores come from style.py; here they are only shown.
 """
 
 import math
@@ -20,6 +21,10 @@ from .runtime import check_interrupt, on_comfy_device
 MATCH = 0.42
 BORDERLINE = 0.36
 NO_FACE = -1.0
+STYLE_CLOSE = 0.70
+STYLE_FAIR = 0.40
+NO_STYLE = -1.0
+ENOUGH_STYLE_PICTURES = 32  # fewer read clearly lower than a whole training set
 
 STRIP_COLORS = {
     "match": (24, 128, 56),
@@ -145,15 +150,34 @@ def image_names(labels: Optional[str], count: int) -> List[str]:
     return [line or number for line, number in zip(lines, numbered)]
 
 
+def _style_header(style_count: int) -> List[str]:
+    lines = [
+        f"Style score: against {_count(style_count, 'style picture')}, green "
+        f"{percentage(STYLE_CLOSE)} or more, yellow {percentage(STYLE_FAIR)} or "
+        "more, red below"
+    ]
+    if style_count < ENOUGH_STYLE_PICTURES:
+        lines.append(
+            f"With fewer than {ENOUGH_STYLE_PICTURES} style pictures the style "
+            "score reads low"
+        )
+    return lines
+
+
 def build_report(
-    names: Sequence[str], scores: Sequence[float], reference_count: int
+    names: Sequence[str],
+    scores: Sequence[float],
+    reference_count: int,
+    style: Optional[Sequence[float]] = None,
+    style_count: int = 0,
 ) -> str:
-    """The images ranked by score, the ones without a face last."""
+    """The images ranked by likeness, the ones without a face last."""
     lines = [
         f"Likeness score: {_count(len(scores), 'image')} against "
         f"{_count(reference_count, 'reference photo')}",
         f"Thresholds: match {percentage(MATCH)} or more, borderline "
         f"{percentage(BORDERLINE)} or more, drift below",
+        *([] if style is None else _style_header(style_count)),
         "",
     ]
     rank_width = len(str(len(scores))) + 2
@@ -164,7 +188,8 @@ def build_report(
             place, result = "-", kind
         else:
             place, result = f"{rank}.", f"{percentage(scores[i]):>4}  {kind}"
-        lines.append(f"{place:<{rank_width}}{result:<16}  {names[i]}")
+        look = "" if style is None else f"style {percentage(style[i]):>4}  "
+        lines.append(f"{place:<{rank_width}}{result:<16}  {look}{names[i]}")
     return "\n".join(lines) + "\n"
 
 
@@ -172,11 +197,21 @@ def strip_text(score: float) -> str:
     return verdict(score) if score == NO_FACE else f"likeness {percentage(score)}"
 
 
-def _draw_strip(score: float, width: int, height: int) -> np.ndarray:
-    """One strip in its verdict's color with the score centred on it."""
-    kind, text = verdict(score), strip_text(score)
-    strip = Image.new("RGB", (width, height), STRIP_COLORS[kind])
-    draw = ImageDraw.Draw(strip)
+def style_text(score: float) -> str:
+    return f"style {percentage(score)}"
+
+
+def style_color(score: float) -> str:
+    """The verdict whose strip color Fizgig gives this style score."""
+    if score >= STYLE_CLOSE:
+        return "match"
+    return "borderline" if score >= STYLE_FAIR else "drift"
+
+
+def _draw_label(text: str, kind: str, width: int, height: int) -> np.ndarray:
+    """The text centred on a bar in the verdict's color."""
+    bar = Image.new("RGB", (width, height), STRIP_COLORS[kind])
+    draw = ImageDraw.Draw(bar)
     size = max(MIN_FONT_SIZE, int(height * TEXT_SHARE))
     font = ImageFont.load_default(size=size)
     while size > MIN_FONT_SIZE and draw.textlength(text, font=font) > width * 0.9:
@@ -184,14 +219,38 @@ def _draw_strip(score: float, width: int, height: int) -> np.ndarray:
         font = ImageFont.load_default(size=size)
     ink = (0, 0, 0) if kind in DARK_TEXT_ON else (255, 255, 255)
     draw.text((width / 2, height / 2), text, fill=ink, font=font, anchor="mm")
-    return np.array(strip)
+    return np.array(bar)
 
 
-def add_strips(images: torch.Tensor, scores: Sequence[float]) -> torch.Tensor:
+def _draw_strip(
+    score: float, style: Optional[float], width: int, height: int
+) -> np.ndarray:
+    """The likeness, and the style beside it when there is one."""
+    if style is None:
+        return _draw_label(strip_text(score), verdict(score), width, height)
+    left = width // 2
+    halves = [
+        _draw_label(strip_text(score), verdict(score), left, height),
+        _draw_label(style_text(style), style_color(style), width - left, height),
+    ]
+    return np.concatenate(halves, axis=1)
+
+
+def add_strips(
+    images: torch.Tensor,
+    scores: Sequence[float],
+    style: Optional[Sequence[float]] = None,
+) -> torch.Tensor:
     """The batch with a score strip added below every image, so nothing is hidden."""
     _, height, width, channels = images.shape
     strip_height = max(MIN_STRIP_HEIGHT, round(min(width, height) * STRIP_SHARE))
-    drawn = np.stack([_draw_strip(score, width, strip_height) for score in scores])
+    looks = [None] * len(scores) if style is None else style
+    drawn = np.stack(
+        [
+            _draw_strip(score, look, width, strip_height)
+            for score, look in zip(scores, looks)
+        ]
+    )
     strips = torch.ones(
         (len(scores), strip_height, width, channels),
         dtype=images.dtype,

@@ -5,9 +5,20 @@ from typing import Any, Dict, List, Optional, Tuple
 import torch
 
 from ...base.base_node import ComfyAssetsBaseNode
-from .logic import add_strips, best_index, build_report, image_names, score_images
-from .models import ADAFACE, DETECTOR, ensure_model
-from .runtime import OPTIONAL_PACKAGES, require
+from .logic import (
+    NO_STYLE,
+    add_strips,
+    best_index,
+    build_report,
+    image_names,
+    score_images,
+)
+from .models import ADAFACE, DETECTOR, DINOV2, ensure_model
+from .runtime import require
+from .style import score_style
+
+LIKENESS_PACKAGES = ("cv2", "onnxruntime")
+STYLE_PACKAGES = ("transformers",)
 
 
 def require_images(**batches: torch.Tensor) -> None:
@@ -28,7 +39,7 @@ def require_picked(**batches: torch.Tensor) -> None:
 
 
 class KikoLikenessScoreNode(ComfyAssetsBaseNode):
-    """Score how close the face in each image is to a person's reference photos."""
+    """Score each image's face against reference photos, and its look on request."""
 
     @classmethod
     def INPUT_TYPES(cls) -> Dict[str, Any]:
@@ -57,9 +68,10 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                     {
                         "default": True,
                         "tooltip": (
-                            "Add a strip with the score below each image: green for "
-                            "a match, yellow for borderline, red for drift, gray "
-                            "for no face"
+                            "Add a strip with the score in percent below each "
+                            "image: green for a match, yellow for borderline, red "
+                            "for drift, gray for no face. The style score gets the "
+                            "right half of the strip."
                         ),
                     },
                 ),
@@ -72,26 +84,41 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         "tooltip": "One label per image, each on its own line",
                     },
                 ),
+                "style_reference": (
+                    "IMAGE",
+                    {
+                        "tooltip": (
+                            "Optional: the pictures whose look the images are "
+                            "compared with, normally the training set. Connect the "
+                            "Local Image Loader's refs_preview and pick 32 or more, "
+                            "without mask files; fewer read too low."
+                        )
+                    },
+                ),
             },
         }
 
-    RETURN_TYPES = ("IMAGE", "FLOAT", "STRING", "INT")
-    RETURN_NAMES = ("images", "scores", "report", "best_index")
-    OUTPUT_IS_LIST = (False, True, False, False)
+    RETURN_TYPES = ("IMAGE", "FLOAT", "STRING", "INT", "FLOAT")
+    RETURN_NAMES = ("images", "scores", "report", "best_index", "style_scores")
+    OUTPUT_IS_LIST = (False, True, False, False, True)
     OUTPUT_TOOLTIPS = (
         "The input images, each with its score strip when annotate is on",
-        "One score per image, as a list; -1 for an image without a face",
-        "The images ranked by score",
-        "Index of the best image, from 0; -1 when no image has a face",
+        "One likeness score per image, 0-1, as a list; -1 for an image without a face",
+        "The images ranked by likeness, with the scores in percent",
+        "Index of the image with the best likeness, from 0; -1 when no image has a face",
+        "One style score per image, 0-1, as a list; -1 without a style_reference",
     )
     FUNCTION = "score"
     CATEGORY = "🫶 ComfyAssets/💾 Images"
     DESCRIPTION = (
         "Scores how close the face in each image is to reference photos of the "
-        "person, the way the Fizgig trainer does: 0.42 or more is a match, 0.36 or "
-        "more is borderline. Downloads its two models (about 480 MB) on first use. "
-        "Their weights (InsightFace SCRFD and CVLface AdaFace) are for "
-        "non-commercial research use only."
+        "person, the way the Fizgig trainer does: 42% or more is a match, 36% or "
+        "more is borderline. With a style_reference it also scores how close each "
+        "image is to those pictures' look. Downloads its two face models (about "
+        "480 MB) on first use, and DINOv2-base (about 350 MB) the first time a "
+        "style_reference is connected. The face models' weights (InsightFace SCRFD "
+        "and CVLface AdaFace) are for non-commercial research use only; DINOv2 is "
+        "Apache-2.0."
     )
 
     def score(
@@ -100,16 +127,28 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         images: torch.Tensor,
         annotate: bool,
         labels: Optional[str] = None,
-    ) -> Tuple[torch.Tensor, List[float], str, int]:
-        require_images(reference=reference, images=images)
-        require_picked(reference=reference)
+        style_reference: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, List[float], str, int, List[float]]:
+        picked = {"reference": reference}
+        packages, models = list(LIKENESS_PACKAGES), [DETECTOR, ADAFACE]
+        if style_reference is not None:
+            picked["style_reference"] = style_reference
+            packages += STYLE_PACKAGES
+            models.append(DINOV2)
+        require_images(images=images, **picked)
+        require_picked(**picked)
         names = image_names(labels, images.shape[0])
-        for module in OPTIONAL_PACKAGES:
+        for module in packages:
             require(module)
+        detector, adaface, *dinov2 = [ensure_model(model) for model in models]
 
-        scores = score_images(
-            reference, images, ensure_model(DETECTOR), ensure_model(ADAFACE)
-        )
-        report = build_report(names, scores, reference.shape[0])
-        annotated = add_strips(images, scores) if annotate else images
-        return annotated, scores, report, best_index(scores)
+        scores = score_images(reference, images, detector, adaface)
+        style, style_count = None, 0
+        if style_reference is not None:
+            # After AdaFace has left the device, so the two are never there together.
+            style = score_style(style_reference, images, dinov2[0])
+            style_count = style_reference.shape[0]
+        report = build_report(names, scores, reference.shape[0], style, style_count)
+        annotated = add_strips(images, scores, style) if annotate else images
+        style_scores = [NO_STYLE] * len(scores) if style is None else style
+        return annotated, scores, report, best_index(scores), style_scores

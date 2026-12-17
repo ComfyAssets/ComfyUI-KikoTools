@@ -250,6 +250,36 @@ def test_report_ranks_the_images():
     )
 
 
+def test_report_with_style_still_ranks_by_likeness():
+    report = logic.build_report(
+        ["first", "second", "third"],
+        [0.4, -1.0, 0.7312],
+        reference_count=3,
+        style=[0.9742, 0.05, 0.6],
+        style_count=32,
+    )
+
+    assert report == (
+        "Likeness score: 3 images against 3 reference photos\n"
+        "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
+        "Style score: against 32 style pictures, green 70% or more, "
+        "yellow 40% or more, red below\n"
+        "\n"
+        "1.  73%  match       style  60%  third\n"
+        "2.  40%  borderline  style  97%  first\n"
+        "-  no face           style   5%  second\n"
+    )
+
+
+@pytest.mark.parametrize("count, warns", [(1, True), (31, True), (32, False)])
+def test_report_says_that_few_style_pictures_read_low(count, warns):
+    report = logic.build_report(
+        ["only"], [0.5], reference_count=1, style=[0.5], style_count=count
+    )
+
+    assert ("the style score reads low" in report) is warns
+
+
 def test_report_for_one_image_and_one_reference():
     report = logic.build_report(["only"], [0.5], reference_count=1)
 
@@ -289,6 +319,34 @@ def test_strip_color_shows_the_verdict(score, color):
     corner = (strip[0, 0, 0] * 255).round().int().tolist()
     assert corner == list(color)
     assert (strip[0] - strip[0, 0, 0]).abs().max() > 0.3  # and there is text on it
+
+
+@pytest.mark.parametrize(
+    "style, color",
+    [(1.0, GREEN), (0.7, GREEN), (0.6999, YELLOW), (0.4, YELLOW), (0.3999, RED)],
+)
+def test_the_right_half_shows_the_style_in_its_own_color(style, color):
+    images = torch.rand(1, 256, 301, 3)
+
+    annotated = logic.add_strips(images, [0.1], [style])
+
+    assert torch.equal(annotated[:, :256], images)
+    strip = (annotated[0, 256:] * 255).round().int()
+    assert strip[0, 0].tolist() == strip[0, 149].tolist() == list(RED)
+    assert strip[0, 150].tolist() == strip[0, 300].tolist() == list(color)
+    for half in (strip[:, :150], strip[:, 150:]):
+        assert (half - half[0, 0]).abs().max() > 80  # text on both halves
+
+
+def test_an_image_without_a_face_still_shows_its_style():
+    strip = logic.add_strips(torch.rand(1, 256, 256, 3), [-1.0], [0.9])[0, 256:]
+
+    colors = [(strip[0, x] * 255).round().int().tolist() for x in (0, 255)]
+    assert colors == [list(logic.STRIP_COLORS["no face"]), list(GREEN)]
+
+
+def test_style_text_is_a_percentage():
+    assert logic.style_text(0.9742) == "style 97%"
 
 
 def test_the_strip_colors_look_like_their_names():
