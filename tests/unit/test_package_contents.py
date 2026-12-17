@@ -13,6 +13,11 @@ from pathlib import Path
 
 import pytest
 
+try:
+    import tomllib
+except ImportError:  # Python 3.10, where pytest itself needs tomli
+    import tomli as tomllib
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_DIRS = ("kikotools", "web")
 DEVELOPMENT = (
@@ -83,6 +88,25 @@ def test_runtime_folders_ship_whole():
             if file.is_file() and "__pycache__" not in file.parts:
                 relative = file.relative_to(ROOT).as_posix()
                 assert not ignored(relative), relative
+
+
+def test_wheel_has_every_data_file():
+    """setuptools only adds files that are not Python code when package-data names
+    them: the options, the system prompts, and the notices the licenses require."""
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    package = ROOT / "kikotools"
+    shipped = {
+        file
+        for pattern in config["tool"]["setuptools"]["package-data"]["kikotools"]
+        for file in package.glob(pattern)
+    }
+    data = {
+        file
+        for file in package.rglob("*")
+        if file.is_file() and file.suffix != ".py" and "__pycache__" not in file.parts
+    }
+    missing = sorted(file.relative_to(ROOT).as_posix() for file in data - shipped)
+    assert missing == []
 
 
 def test_registry_matcher_agrees():

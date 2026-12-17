@@ -40,7 +40,7 @@ include = ["kikotools*"]
 exclude = ["tests*", "web*"]
 
 [tool.setuptools.package-data]
-kikotools = ["**/*.json"]
+kikotools = ["**/*.json", "**/*.md", "**/*.txt"]
 
 [tool.comfy]
 PublisherId = "kiko9"
