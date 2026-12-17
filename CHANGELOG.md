@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+These changes follow the Comfy Registry security review.
+
+- The folders that nodes may read are now listed in a settings file on the
+  computer that runs ComfyUI: `ComfyUI/user/kikotools/allowed_folders.txt`.
+  ComfyUI's input and output folders are always allowed. The Local Image Loader,
+  Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model
+  Recommended Settings all use this list, and the last three also ComfyUI's model
+  folders. Network shares and mapped network drives are not accepted.
+- Model Downloader: downloads only connect to public internet addresses, also
+  after a redirect. Addresses on your own network are refused. File names that
+  Windows reserves are refused too.
+- Messages from these nodes and routes name files relative to ComfyUI, without the full
+  path on the computer.
+- The routes that save something accept only JSON from ComfyUI's own page.
+
+### Changed
+
+- Local Image Loader: the *Saved paths* list and its buttons are gone. The menu
+  now shows the allowed folders, and the panel says where to add one. The path
+  field only suggests folders inside them. A run with a picked image or folder
+  that is not allowed stops with a message that says what to do, instead of
+  giving an empty image.
+- Batch Prompts: a file name is looked up in ComfyUI's input folder and can't
+  lead out of it. A full path needs an allowed folder. The folder ComfyUI was
+  started from is no longer searched.
+
+### How to update
+
+1. Start ComfyUI once. It creates `ComfyUI/user/kikotools/allowed_folders.txt`.
+   Folders you had saved in the Local Image Loader are at the end of the file,
+   each with a `#` in front.
+2. Open the file in a text editor and delete the `#` in front of each folder you
+   want to keep using. Add the folders you use by full path in the other nodes.
+   One per line, for example `/home/me/datasets` or `D:\Datasets`.
+3. Save the file and click ↻ in the Local Image Loader. No restart is needed.
+
 ## 1.12.0
 
 ### Added

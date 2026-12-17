@@ -467,7 +467,7 @@ FLUX-optimized parameter generator with intelligent batch processing capabilitie
 #### 📁 LoRA Folder Batch
 Automated batch processing for multiple LoRA models from folders.
 
-- **Automatic Scanning**: Discovers all .safetensors files in specified folders
+- **Automatic Scanning**: Discovers all .safetensors files in a folder below `models/loras`, or in an [allowed folder](#-allowed-folders) by its full path
 - **Natural Epoch Sorting**: Intelligently sorts training epochs (epoch_004, epoch_020, etc.)
 - **Pattern Filtering**: Include/exclude LoRAs using powerful regex patterns
 - **Flexible Strength Control**: Single, multiple, or range-based strength values
@@ -485,7 +485,7 @@ Automated batch processing for multiple LoRA models from folders.
 #### 🔁 Checkpoint Folder Iterator
 Run the same prompt through every checkpoint in a folder, one model per queued run.
 
-- **folder**: relative to `models/checkpoints`, or an absolute path anywhere on disk; regex include/exclude filters
+- **folder**: relative to `models/checkpoints`, or the full path of a folder in a model folder or an [allowed folder](#-allowed-folders); regex include/exclude filters
 - **index** with `control_after_generate`: set 0 + *increment*, then queue a batch count equal to the checkpoint count
 - Queuing past the last checkpoint fails that run with a clear message instead of wrapping around, so the finished sweep is never restarted or archived by accident
 - Outputs MODEL/CLIP/VAE for the indexed file plus `ckpt_name`, `label`, `index`, `count`
@@ -574,13 +574,38 @@ Unified interface for text encoding and sampler parameter management.
 - Quick template-based generation
 - Batch prompt processing
 
+#### 🔐 Allowed folders
+KikoTools nodes read files in ComfyUI's `input` and `output` folders. You allow more folders in a text file on the computer that runs ComfyUI:
+
+`ComfyUI/user/kikotools/allowed_folders.txt`
+
+ComfyUI creates the file, with an explanation, the first time it starts with KikoTools. Write one folder per line, as a full path. Folders inside a listed folder are included, and a change works right away, without a restart.
+
+Linux and macOS:
+```text
+/home/me/datasets
+/mnt/photos/training
+```
+
+Windows:
+```text
+D:\Datasets
+D:\My Pictures\training
+```
+
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included.
+- Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
+- Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. The console names each line that is not used, and why.
+- A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
+- A line that starts with `#` is a comment. Save the file as UTF-8.
+
 #### 📂 Local Image Loader
 A gallery in the node for picking an image from a local folder and loading it into the workflow.
 
 - **Gallery.** Thumbnails fill the node's width. The breadcrumb path and the up button move between folders, and page controls split large folders.
 - **File types.** The node loads JPG, PNG, BMP, GIF and WebP images. The gallery also lists videos (MP4, WebM, MOV, MKV, AVI) and audio (MP3, WAV, OGG, FLAC), but the node does not output them.
 - **Sorting.** Sort by name, date or file size, ascending or descending.
-- **Saved paths.** Save a folder to the *Saved paths* list to open it again later.
+- **Allowed folders.** The menu lists the folders the node may read: ComfyUI's input and output folders, and the ones you add in [`allowed_folders.txt`](#-allowed-folders).
 - **Full-size view.** Double-click a file to open it in a new browser tab.
 - **`info` output.** JSON with the image's file name, width, height, color mode and format. It also holds the prompt and workflow when ComfyUI saved them in the PNG, and the A1111 `parameters` text when there is one.
 - **`folder` output.** The path of the folder the gallery shows, so you can pick a folder by browsing to it.
@@ -612,6 +637,8 @@ Download models, LoRAs, and other assets directly from CivitAI, HuggingFace, and
 - **Automatic Cleanup**: Removes partial downloads on cancellation
 - **Custom Filenames**: Override auto-detected filenames when needed
 - **SHA256 Check**: Optional expected hash; a download that does not match is discarded, and an existing file is checked instead of trusted
+
+**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it. Files are saved only inside ComfyUI's model folders.
 
 **Platform Features:**
 - **CivitAI**: Model page URLs, version-specific downloads, API authentication; civitai.com, civitai.green and civitai.red links
