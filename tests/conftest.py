@@ -3,7 +3,10 @@ pytest configuration and fixtures for ComfyUI-KikoTools testing
 Provides mock ComfyUI environments and test data
 """
 
+import builtins
+import os
 import sys
+import types
 import pytest
 import torch
 from unittest.mock import MagicMock
@@ -132,3 +135,109 @@ def assert_div_by_8():
 @pytest.fixture
 def assert_reasonable_dims():
     return assert_reasonable_dimensions
+
+
+class ComfyFolders:
+    """A ComfyUI with its own input, output, temp, user and model folders."""
+
+    def __init__(self, base):
+        self.base = base
+        for name in ("input", "output", "temp", "user", "models"):
+            (base / name).mkdir(parents=True)
+            setattr(self, name, base / name)
+        self.settings = self.user / "kikotools" / "allowed_folders.txt"
+
+    def module(self):
+        fake = types.ModuleType("folder_paths")
+        fake.base_path = str(self.base)
+        fake.models_dir = str(self.models)
+        fake.folder_names_and_paths = {
+            kind: ([str(self.models / kind)], {".safetensors"})
+            for kind in ("loras", "checkpoints", "diffusion_models")
+        }
+        for name in ("input", "output", "temp", "user"):
+            setattr(fake, f"get_{name}_directory", lambda n=name: str(getattr(self, n)))
+        fake.get_folder_paths = lambda kind: [str(self.models / kind)]
+        fake.get_filename_list = lambda kind: []
+        fake.get_full_path = lambda kind, name: None
+        return fake
+
+    def allow(self, *folders):
+        """What the person who runs ComfyUI does: list the folders in the file."""
+        self.settings.parent.mkdir(exist_ok=True)
+        text = "".join(f"{folder}\n" for folder in folders)
+        self.settings.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def comfy(tmp_path, monkeypatch):
+    folders = ComfyFolders(tmp_path / "comfy")
+    monkeypatch.setitem(sys.modules, "folder_paths", folders.module())
+    return folders
+
+
+class DiskSpy:
+    """Every path handed to a filesystem function since the spy was installed."""
+
+    def __init__(self):
+        self.seen = []
+
+    def about(self, text):
+        return [path for path in self.seen if str(text) in path]
+
+    def watch(self, monkeypatch, owner, name):
+        real = getattr(owner, name)
+
+        def watched(*args, **kwargs):
+            if args and isinstance(args[0], (str, bytes, os.PathLike)):
+                self.seen.append(os.fsdecode(args[0]))
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, watched)
+
+
+@pytest.fixture
+def disk(monkeypatch):
+    """Records filesystem calls, to show that a refused path is never looked at."""
+    spy = DiskSpy()
+    for name in (
+        "stat",
+        "lstat",
+        "listdir",
+        "scandir",
+        "readlink",
+        "mkdir",
+        "makedirs",
+    ):
+        spy.watch(monkeypatch, os, name)
+    for name in ("realpath", "isdir", "isfile", "exists", "lexists", "islink"):
+        spy.watch(monkeypatch, os.path, name)
+    spy.watch(monkeypatch, os.path, "getmtime")
+    spy.watch(monkeypatch, builtins, "open")
+    return spy
+
+
+class JsonPost:
+    """A POST as ComfyUI's own page sends it."""
+
+    scheme = "http"
+
+    def __init__(self, body=None, content_type="application/json", headers=None):
+        self.body = body
+        self.content_type = content_type
+        self.headers = {
+            "Host": "127.0.0.1:8188",
+            "Origin": "http://127.0.0.1:8188",
+            **(headers or {}),
+        }
+        self.query = {}
+
+    async def json(self):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+@pytest.fixture
+def json_post():
+    return JsonPost
