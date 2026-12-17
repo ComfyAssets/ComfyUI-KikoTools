@@ -25,15 +25,17 @@ IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 Endpoint = Tuple[int, int, int, Tuple[Any, ...]]
 
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
-# Names that only mean something on a local network. Their addresses are checked like
-# any others; this list is for a proxy, which can know names that this machine does not.
-_LOCAL_NAME = re.compile(
-    r"(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp|private"
-    r"|home\.arpa)$"
+# Behind a proxy this machine often cannot look up public names. Then only these are
+# left to the proxy: the sites the downloaders support and the storage they redirect to.
+_KNOWN_PUBLIC = (
+    "civitai.com",
+    "civitai.green",
+    "civitai.red",
+    "r2.cloudflarestorage.com",
+    "huggingface.co",
+    "hf.co",
 )
 _PLAIN_HOST = re.compile(r"^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$")
-# An IPv4 address in any spelling, or an IPv6 address
-_NUMERIC_HOST = re.compile(r"(^|\.)([0-9]+|0x[0-9a-f]*)$|:")
 _PROXIED = "_kiko_proxied"
 
 
@@ -148,12 +150,16 @@ def _tls_context() -> ssl.SSLContext:
     return context
 
 
+def _is_known_public(host: str) -> bool:
+    return any(host == site or host.endswith(f".{site}") for site in _KNOWN_PUBLIC)
+
+
 def _check_proxied_host(request: Any) -> None:
     """Refuse a host that is not public before a proxy is asked for it.
 
-    The proxy makes the connection, so a name this machine cannot look up is left to
-    it: behind many proxies no public name can be looked up. Only plain host names
-    are, because another spelling could mean something else to the proxy.
+    The proxy makes the connection, but the host has to be public as seen from here.
+    Only plain host names are accepted, because another spelling could mean something
+    else to the proxy.
     """
     try:
         parts = urlsplit(request.full_url)
@@ -162,15 +168,12 @@ def _check_proxied_host(request: Any) -> None:
         raise AddressNotPublicError() from None
     if parts.netloc != request.host or not _PLAIN_HOST.match(parts.netloc):
         raise AddressNotPublicError()
-    name = host.rstrip(".")
-    if _LOCAL_NAME.search(name):
-        raise AddressNotPublicError()
     try:
         endpoints = _look_up(host, port)
     except (OSError, UnicodeError):
-        if "." not in name or _NUMERIC_HOST.search(name):
-            raise AddressNotPublicError() from None
-        return
+        if _is_known_public(host):
+            return
+        raise AddressNotPublicError() from None
     _require_public(endpoints)
 
 

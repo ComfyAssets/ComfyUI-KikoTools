@@ -315,8 +315,10 @@ class TestProxy:
         CustomDownloader(models_root=str(tmp_path)).download(page[1], str(tmp_path))
         assert internet.connections == [("10.9.9.9", 3128)]
 
-    def test_a_name_only_the_proxy_knows_is_left_to_it(self, internet, proxy, tmp_path):
-        page = ("models.example", "http://models.example/m.bin")
+    def test_a_supported_site_works_without_name_lookups(
+        self, internet, proxy, tmp_path
+    ):
+        page = ("cdn-lfs.hf.co", "http://cdn-lfs.hf.co/m.bin")
         proxy.pages[page] = (200, {}, b"model")
         CustomDownloader(models_root=str(tmp_path)).download(page[1], str(tmp_path))
         assert len(proxy.requests) == 1
@@ -327,6 +329,7 @@ class TestProxy:
         + ["http://127.0.0.1/x.bin", "http://127%2e0.0.1/x.bin", "http://[::1]/x.bin"]
         + ["http://0x7f.1/x.bin", "http://2130706433/x.bin", "http://127.1/x.bin"]
         + ["http://wiki/x.bin", "http://localhost/x.bin", "http://nas.local/x.bin"]
+        + ["http://unknown.example/x.bin", "http://nothuggingface.co/x.bin"]
         + ["http://me@files.example/x.bin", "http://10.0.0.1\\@files.example/x.bin"],
     )
     def test_other_hosts_are_refused_before_it_is_asked(
