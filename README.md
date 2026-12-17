@@ -660,7 +660,7 @@ Download models, LoRAs, and other assets directly from CivitAI, HuggingFace, and
 - **Custom Filenames**: Override auto-detected filenames when needed
 - **SHA256 Check**: Optional expected hash; a download that does not match is discarded, and an existing file is checked instead of trusted
 
-**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. With a VPN or DNS tool that answers every name with a 198.18.x.x address ("fake IP"), only Civitai and Hugging Face downloads over https work. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it; when the computer itself can't look up internet names, only Civitai and Hugging Face downloads work that way. Files are saved only inside ComfyUI's model folders.
+**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. With a VPN or DNS tool that answers every name with a 198.18.x.x address ("fake IP"), only Civitai and Hugging Face downloads over https work. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it; when the computer itself can't look up internet names, only Civitai and Hugging Face downloads work that way. The proxy looks up the name again and makes the connection, so set it up to refuse addresses on your own network. Files are saved only inside ComfyUI's model folders.
 
 **Platform Features:**
 - **CivitAI**: Model page URLs, version-specific downloads, API authentication; civitai.com, civitai.green and civitai.red links

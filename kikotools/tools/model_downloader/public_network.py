@@ -193,6 +193,9 @@ def _check_proxied_host(request: Any) -> None:
     """Refuse a host that is not public before a proxy is asked for it.
 
     The proxy makes the connection, but the host has to be public as seen from here.
+    The proxy looks the name up again and could get another address. It is not given the
+    checked address, because proxies that filter by site name would refuse that, so the
+    proxy's own rules have to cover this (see SECURITY.md).
     Only plain host names are accepted, because another spelling could mean something
     else to the proxy.
     """

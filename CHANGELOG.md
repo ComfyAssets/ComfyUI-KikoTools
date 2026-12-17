@@ -15,8 +15,9 @@ These changes follow the Comfy Registry security review.
   used by its full path. Network shares and mapped network drives are not accepted, also when
   ComfyUI's own input or output folder is on one. Saving there still works.
 - Model Downloader: downloads only connect to public internet addresses, also
-  after a redirect. Addresses on your own network are refused. File names that
-  Windows reserves are refused too.
+  after a redirect. Addresses on your own network are refused. A proxy makes its own
+  connections, so it should refuse those addresses as well. File names that Windows
+  reserves are refused too.
 - Messages from these nodes and routes name files relative to ComfyUI, without the full
   path on the computer.
 - The routes that save something accept only JSON from ComfyUI's own page. A
