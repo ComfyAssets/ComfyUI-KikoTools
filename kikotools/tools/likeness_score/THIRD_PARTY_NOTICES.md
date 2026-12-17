@@ -23,6 +23,12 @@ The full license text is in `LICENSE-APACHE-2.0.txt`. Ported at commit
   `src/fizgig/face_utils.py`: rewritten for the detector in the same file.
 - `logic.py`, the score and its verdict limits, from `src/fizgig/face_utils.py` and
   `src/fizgig/web/gallery_likeness.py`: reimplemented for image batches.
+- `logic.py`, the percentages and the style score's colors, from
+  `src/fizgig/web/static/app.js`: reimplemented in Python.
+- `style.py`, the style score, from `src/fizgig/web/gallery_style.py`, where it is
+  credited to @Murf-Code, and its preprocessing, from `src/fizgig/face_utils.py`:
+  rewritten for image batches, the weights are loaded from one pinned file and the
+  device is passed in.
 - `models.py`, the pinned model files, from `src/fizgig/face_utils.py`.
 
 ## CVLface (MIT)
@@ -85,11 +91,19 @@ files is credited here.
 
 ## Model weights (not included)
 
-The node downloads two files on first use. They are not part of this package, and
-both are for **non-commercial research use only**:
+The node downloads these files when they are first needed. They are not part of this
+package.
+
+For **non-commercial research use only**:
 
 - `det_10g.onnx`, InsightFace's buffalo_l face detector, from
   https://huggingface.co/public-data/insightface
 - `adaface_vit_base_webface4m.safetensors`, CVLface's AdaFace ViT-Base trained on
   WebFace4M, from
   https://huggingface.co/minchul/cvlface_adaface_vit_base_webface4m
+
+Under the Apache License 2.0 (see `LICENSE-APACHE-2.0.txt`), downloaded only for the
+style score:
+
+- `dinov2_base.safetensors`, DINOv2-base by Meta AI, from
+  https://huggingface.co/facebook/dinov2-base
