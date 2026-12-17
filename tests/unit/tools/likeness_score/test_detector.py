@@ -113,6 +113,20 @@ def test_the_same_face_at_both_sizes_is_kept_once_with_the_better_score():
     np.testing.assert_allclose(face.box, (100, 100, 200, 200), atol=1e-3)
 
 
+def test_equal_scores_keep_the_small_sizes_box_like_insightface():
+    # InsightFace reverses the order when it merges the sizes and again when it
+    # suppresses, so of two equal scores the 128x128 candidate comes first.
+    def find(blob):
+        if blob.shape[2] == 128:
+            return [(0.75, (20, 20, 40, 40))]
+        return [(0.75, (104, 104, 204, 204))]
+
+    (face,) = FaceDetector(FakeSession(find)).detect(blank())
+
+    np.testing.assert_allclose(face.box, (100, 100, 200, 200), atol=1e-3)
+    np.testing.assert_allclose(face.landmarks[0], (130, 140), atol=1e-3)
+
+
 def test_suppression_keeps_overlap_up_to_the_limit():
     # Widths count pixels inclusively, as InsightFace does: 10x10 boxes.
     boxes = np.array([[0, 0, 9, 9], [5, 0, 14, 9], [2, 0, 11, 9]], dtype=np.float32)

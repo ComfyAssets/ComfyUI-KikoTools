@@ -55,7 +55,7 @@ class FaceDetector:
     def detect(self, image: np.ndarray) -> List[Face]:
         """Every face, most certain first, from both input sizes together."""
         found = [self._candidates(image, size) for size in INPUT_SIZES]
-        scores, boxes, landmarks = (np.concatenate(part) for part in zip(*found))
+        scores, boxes, landmarks = _best_first(found)
         keep = non_max_suppression(boxes, scores, OVERLAP_THRESHOLD)
         return [Face(boxes[i], landmarks[i], float(scores[i])) for i in keep]
 
@@ -67,8 +67,20 @@ class FaceDetector:
             _decode(size, stride, *outputs[level::levels])
             for level, stride in enumerate(STRIDES)
         ]
-        scores, boxes, landmarks = (np.concatenate(part) for part in zip(*parts))
+        scores, boxes, landmarks = _best_first(parts)
         return scores, boxes / scale, landmarks / scale
+
+
+def _best_first(parts: List[Candidates]) -> Candidates:
+    """The parts joined and sorted by score.
+
+    InsightFace sorts for each input size, again for both together and again in the
+    suppression. Each sort reverses equal scores, so all three are needed to keep
+    the same one of two equally certain boxes.
+    """
+    scores, boxes, landmarks = (np.concatenate(part) for part in zip(*parts))
+    order = scores.argsort()[::-1]
+    return scores[order], boxes[order], landmarks[order]
 
 
 def _fit_to_square(image: np.ndarray, size: int) -> Tuple[np.ndarray, float]:
