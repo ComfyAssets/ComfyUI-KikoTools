@@ -453,6 +453,9 @@ class TestLoadMediaGuard:
             node_mod.LocalImageLoaderNode().load_media("7")
         assert "allowed_folders.txt" in str(caught.value)
         assert str(env.outside) not in str(caught.value)
+        # Opening a folder replaces the stored one; an image is picked or cleared.
+        says = "Open an allowed folder" if kind == "folder" else "clear the pick"
+        assert says in str(caught.value)
 
         env.comfy.allow(env.outside)
         *_, refs, _ = node_mod.LocalImageLoaderNode().load_media("7")

@@ -89,7 +89,9 @@ Local Image Loader [refs]         → Create H3 RefMod [refs_bundle] → Save H3
 
 **The folder does not load.** Check that the path exists and ComfyUI can read it. If the panel says that the folder is not allowed, add it to `allowed_folders.txt` (see above). A link inside an allowed folder is listed only when the place it leads to is allowed too.
 
-**The run stops with "not in an allowed folder".** The workflow uses a picked image, folder or ref that is not allowed on this computer, and the panel shows which. Allow its folder and click **↻**, pick another one, or use **Clear image** or **Clear refs**.
+**The run stops with "not in an allowed folder".** The workflow uses a picked image or ref that is not allowed on this computer, and the panel shows which. Allow its folder and click **↻**, pick another one, or use **Clear image** or **Clear refs**.
+
+**The run stops with "The folder last opened … is not allowed".** Open an allowed folder from the menu in the node, or allow the old one, and run again.
 
 **A ref is missing from `refs`.** The file was moved or deleted. The console names the skipped file.
 

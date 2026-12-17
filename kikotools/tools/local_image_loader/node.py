@@ -47,8 +47,13 @@ MAX_REFS = 256
 # a run stops instead of going on without them.
 REFUSED_KEY = "not_allowed"
 MOVED_KEY = "saved_paths_noted_in"
+FOLDER_NOT_ALLOWED = (
+    "The folder last opened in the Local Image Loader is not allowed. Open an allowed "
+    "folder in the node and run again. Or the person who runs ComfyUI can allow this "
+    f"one: add it to {SETTINGS_LABEL} and run again."
+)
 PICK_NOT_ALLOWED = (
-    "An image or folder picked in the Local Image Loader is not in an allowed folder. "
+    "An image or ref picked in the Local Image Loader is not in an allowed folder. "
     f"The person who runs ComfyUI can allow it: add its folder to {SETTINGS_LABEL}, "
     "click Refresh in the node and run again. Or pick another one, or clear the pick."
 )
@@ -185,7 +190,7 @@ class LocalImageLoaderNode(ComfyAssetsBaseNode):
         # browsing to a dataset is enough to pass it on.
         shown = _picked_path(saved, "folder")
         if shown:
-            real = _require_allowed(shown, folders)
+            real = _require_allowed(shown, folders, FOLDER_NOT_ALLOWED)
             if os.path.isdir(real):
                 folder = real
 
@@ -249,12 +254,14 @@ def _is_refused(saved: Dict[str, Any], kind: str) -> bool:
     return isinstance(entry, dict) and entry.get(REFUSED_KEY) is True
 
 
-def _require_allowed(path: Any, folders: Sequence[AllowedFolder]) -> str:
+def _require_allowed(
+    path: Any, folders: Sequence[AllowedFolder], message: str = PICK_NOT_ALLOWED
+) -> str:
     """The real path, or an error that tells the user how to allow the folder."""
     real = resolve_in(path, folders)
     if real is None:
         logger.warning("Not in an allowed folder: %s", path)
-        raise FolderNotAllowedError(PICK_NOT_ALLOWED)
+        raise FolderNotAllowedError(message)
     return real
 
 

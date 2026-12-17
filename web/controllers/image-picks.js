@@ -119,7 +119,33 @@ export function createPicks({ node, fetchApi, describeError, isClosed, onChange,
     }
 
     let imageRequest = 0;
-    let isFromWorkflow = false;
+    // The image as the server last answered, which a failed click goes back to.
+    let settledImage = { image: '', imageProblem: '' };
+    function showSettledImage() {
+        update(settledImage);
+        const { image, imageProblem } = settledImage;
+        // An older workflow without an image stays as it is, so opening it changes nothing.
+        if (!imageProblem && image !== (node.properties?.kiko_image ?? '')) remember('kiko_image', image);
+    }
+    function settleImage(outcome, current) {
+        settledImage = { image: '', imageProblem: '', ...outcome };
+        if (!isClosed() && current === imageRequest) showSettledImage();
+    }
+
+    /** A new node starts empty, whatever another workflow left under its id. Runs once per node. */
+    async function resetNewNode() {
+        const current = ++imageRequest;
+        remember('kiko_image', '');
+        update({ image: '', imageProblem: '' });
+        try {
+            // Both leave together, so a click that follows comes after them.
+            await Promise.all([postSelection('folder', null), postSelection('image', null)]);
+            settleImage({}, current);
+        } catch (error) {
+            settleImage({ imageProblem: error.message }, current);
+        }
+    }
+
     /** Workflows of older versions do not name their image; the server still has it. */
     async function imageOnServer() {
         const response = await inOrder('set_node_selection', () => request(`get_node_selection?node_id=${encodeURIComponent(node.id)}`));
@@ -127,58 +153,54 @@ export function createPicks({ node, fetchApi, describeError, isClosed, onChange,
         if (error) throw new Error(error);
         return image;
     }
-    async function settleImage(saved) {
-        if (isFromWorkflow && saved === undefined) return imageOnServer();
-        if (isFromWorkflow && saved) {
-            await postSelection('image', saved, { from_workflow: true });
-            return saved;
-        }
-        // A new node starts empty, whatever another workflow left under its id.
-        if (!isFromWorkflow) await postSelection('folder', null);
-        await postSelection('image', null);
-        return '';
-    }
-    async function restoreImage() {
+    /** Make the server's image the one the workflow names. */
+    async function loadSavedImage() {
         const current = ++imageRequest;
         const saved = node.properties?.kiko_image;
-        update({ image: (isFromWorkflow && saved) || '', imageProblem: '' });
+        update({ image: saved || '', imageProblem: '' });
         try {
-            const image = await settleImage(saved);
-            if (isClosed() || current !== imageRequest) return;
-            // An older workflow without an image stays as it is, so opening it changes nothing.
-            if (image !== (saved ?? '') || !isFromWorkflow) remember('kiko_image', image);
-            update({ image });
+            if (saved === undefined) settleImage({ image: await imageOnServer() }, current);
+            else {
+                await postSelection('image', saved || null, saved ? { from_workflow: true } : {});
+                settleImage({ image: saved }, current);
+            }
         } catch (error) {
-            if (isClosed() || current !== imageRequest) return;
-            update({ imageProblem: error.message });
+            settleImage({ image: saved || '', imageProblem: error.message }, current);
         }
     }
 
     /** Select an image; a path of null clears it. Throws when the server refuses. */
     async function selectImage(path) {
         const current = ++imageRequest;
-        update({ image: path ?? '', imageProblem: '' });
+        const image = path ?? '';
+        update({ image, imageProblem: '' });
         try {
             await postSelection('image', path);
+            settleImage({ image }, current);
+            // Clearing the image of an older workflow is a choice, so the workflow names it from now on.
+            if (!isClosed() && current === imageRequest && !node.properties?.kiko_image) remember('kiko_image', image);
         } catch (error) {
-            if (!isClosed() && current === imageRequest) restoreImage();
+            if (!isClosed() && current === imageRequest) {
+                showSettledImage();
+                // After any other failure it is not known what the server holds.
+                if (error.status !== 403) loadSavedImage();
+            }
             throw error;
         }
-        if (!isClosed() && current === imageRequest) remember('kiko_image', path ?? '');
     }
 
     return {
         get state() { return state; },
         /** Send the picks of a workflow that was opened, or none for a new node. */
         restore(fromWorkflow) {
-            isFromWorkflow = fromWorkflow;
             restoreRefs();
-            restoreImage();
+            if (fromWorkflow) loadSavedImage();
+            else resetNewNode();
         },
         /** Try again what could not be loaded. */
         retry() {
             if (state.refsProblem) restoreRefs();
-            if (state.imageProblem) restoreImage();
+            if (state.imageProblem) loadSavedImage();
         },
         changeRefs,
         selectImage,

@@ -108,6 +108,97 @@ test('a click that fails goes back to the saved image', async () => {
     assert.equal(node.properties.kiko_image, '/b.png');
 });
 
+/** What the server holds after the requests so far; `fail` refuses a request before it is stored. */
+function server() {
+    const held = { image: '/stale.png', folder: '/stale' };
+    const rules = { fail: () => undefined };
+    const answer = (route, body) => {
+        if (route !== 'set_node_selection') return undefined;
+        const failure = rules.fail(body);
+        if (!failure) held[body.type] = body.path;
+        return failure;
+    };
+    return { held, rules, answer };
+}
+
+for (const status of [403, 500]) {
+test(`a second click that fails with ${status} keeps the image and the folder of a new node`, async () => {
+    const { held, rules, answer } = server();
+    const { node, picks } = panel({ answer });
+    picks.restore(false);
+    await settle();
+    await picks.select('folder', '/bulk');
+    await picks.selectImage('/bulk/0.png');
+    let failures = 1;
+    rules.fail = body => body.path === '/bulk/1.png' && failures-- > 0 ? fail(status, 'No.') : undefined;
+    await assert.rejects(picks.selectImage('/bulk/1.png'), /No\./);
+    await settle();
+    assert.deepEqual(held, { image: '/bulk/0.png', folder: '/bulk' });
+    assert.deepEqual([picks.state.image, picks.state.imageProblem, node.properties.kiko_image], ['/bulk/0.png', '', '/bulk/0.png']);
+});
+}
+
+test('the refresh button does not reset a new node again', async () => {
+    const { held, rules, answer } = server();
+    const { picks, node } = panel({ answer });
+    rules.fail = () => fail(500, 'Disk full.');
+    picks.restore(false);
+    await settle();
+    assert.equal(picks.state.imageProblem, 'Disk full.');
+    rules.fail = () => undefined;
+    await picks.select('folder', '/bulk');
+    picks.retry();
+    await settle();
+    assert.deepEqual(held, { image: null, folder: '/bulk' });
+    assert.deepEqual([picks.state.imageProblem, node.properties.kiko_image], ['', '']);
+});
+
+test('a click right after a new node was made is not overwritten by its reset', async () => {
+    const { held, answer } = server();
+    const { picks } = panel({ answer });
+    picks.restore(false);
+    await Promise.all([picks.select('folder', '/bulk'), picks.selectImage('/bulk/0.png')]);
+    await settle();
+    assert.deepEqual(held, { image: '/bulk/0.png', folder: '/bulk' });
+});
+
+test('a failed click goes back to the last image the server confirmed', async () => {
+    const { held, rules, answer } = server();
+    const { node, picks } = panel({ answer });
+    picks.restore(false);
+    await settle();
+    rules.fail = body => body.path === '/c.png' ? fail(403, 'No.') : undefined;
+    const second = picks.selectImage('/b.png');
+    await assert.rejects(picks.selectImage('/c.png'));
+    await second;
+    assert.equal(held.image, '/b.png');
+    assert.deepEqual([picks.state.image, node.properties.kiko_image], ['/b.png', '/b.png']);
+});
+
+test('a refused click keeps the notice about a saved image that is not allowed', async () => {
+    const { node, picks } = panel({ properties: { kiko_image: '/x.png' }, answer: refuse('/x.png', '/y.png') });
+    picks.restore(true);
+    await settle();
+    await assert.rejects(picks.selectImage('/y.png'));
+    await settle();
+    assert.deepEqual([picks.state.image, picks.state.imageProblem], ['/x.png', 'Not allowed.']);
+    assert.equal(node.properties.kiko_image, '/x.png');
+});
+
+test('when the server cannot be reached, the panel says that the image is not loaded', async () => {
+    const { picks, options } = panel({ properties: { kiko_image: '/a.png' } });
+    picks.restore(true);
+    await settle();
+    options.answer = () => { throw new Error('offline'); };
+    await assert.rejects(picks.selectImage('/b.png'), /offline/);
+    await settle();
+    assert.deepEqual([picks.state.image, picks.state.imageProblem], ['/a.png', 'offline']);
+    options.answer = () => undefined;
+    picks.retry();
+    await settle();
+    assert.deepEqual([picks.state.image, picks.state.imageProblem], ['/a.png', '']);
+});
+
 test('a click during the restore wins over its late answer', async () => {
     let release;
     const { node, picks } = panel({ properties: { kiko_image: '/x.png' }, answer: (route, body) => body?.path === '/x.png' ? new Promise(resolve => { release = () => resolve(fail(403, 'Not allowed.')); }) : undefined });

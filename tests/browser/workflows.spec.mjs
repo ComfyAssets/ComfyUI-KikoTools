@@ -276,6 +276,54 @@ test('a new node does not take over an image another workflow left under its id'
     expect([run.ok, run.folder]).toEqual([true, (await state(request)).input]);
 });
 
+for (const [how, answer] of [['refused', { status: 403, json: { error: 'Not allowed' } }], ['failed', null]]) {
+test(`a ${how} second click keeps the image and the folder of a new node`, async ({ page, request }) => {
+    await openHost(page);
+    const id = await createNode(page, 'KikoLocalImageLoader');
+    await page.locator('.kiko-folder-name').filter({ hasText: /^sub$/ }).click();
+    const forest = page.getByRole('button', { name: 'Select image forest.png' });
+    await forest.click();
+    await page.locator('.kiko-up-folder').click();
+    const folder = (await state(request)).input;
+    await expect.poll(async () => (await state(request)).selections[String(id)]).toMatchObject({ folder: { path: folder }, image: { path: `${folder}/sub/forest.png` } });
+
+    let pending = true;
+    await page.route('**/set_node_selection', route => {
+        if (!pending) return route.fallback();
+        pending = false;
+        return answer ? route.fulfill(answer) : route.abort('failed');
+    });
+    await page.getByRole('button', { name: 'Select image cat & dog.png' }).click();
+    await expect(page.locator('.kiko-status-message')).toContainText('Selection rejected');
+    await expect(page.locator('[data-selection]')).toHaveText('forest.png');
+    await page.locator('.kiko-refresh').click();
+    await expect(page.locator('.kiko-status-message')).toBeHidden();
+    const run = await runLoader(request, id);
+    expect([run.shape, run.info.filename, run.folder]).toEqual([[1, 12, 16, 3], 'forest.png', folder]);
+    expect(await page.evaluate(id => kikoHost.nodes.get(String(id)).properties.kiko_image, id)).toBe(`${folder}/sub/forest.png`);
+});
+}
+
+test('the refresh button does not reset the folder of a new node', async ({ page, request }) => {
+    await openHost(page);
+    let failed = 0;
+    await page.route('**/set_node_selection', route => {
+        if (route.request().postDataJSON().path !== null || failed === 2) return route.fallback();
+        failed += 1;
+        return route.fulfill({ status: 400, json: { error: 'Disk full' } });
+    });
+    const id = await createNode(page, 'KikoLocalImageLoader');
+    await expect(page.locator('[data-image-notice]')).toContainText('Disk full');
+    await page.locator('.kiko-folder-name').filter({ hasText: /^sub$/ }).click();
+    const folder = `${(await state(request)).input}/sub`;
+    await expect.poll(async () => (await state(request)).selections[String(id)]?.folder?.path).toBe(folder);
+    const sentAgain = page.waitForResponse(response => response.url().endsWith('/set_node_selection') && response.request().postDataJSON().type === 'image');
+    await page.locator('.kiko-refresh').click();
+    await sentAgain;
+    await expect(page.locator('[data-image-notice]')).toBeHidden();
+    expect((await runLoader(request, id)).folder).toBe(folder);
+});
+
 test('an image only an older version stored is shown, stops the run while not allowed, and can be cleared', async ({ page, request }) => {
     await expect(await request.post('/__test__/reset', { data: { old_image: 'outside/secret.png' } })).toBeOK();
     await openHost(page);
