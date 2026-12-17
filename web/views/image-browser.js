@@ -26,6 +26,34 @@ export function showAllowedFolders(element, { folders, settings_file: file, wait
     notice.hidden = !waiting;
 }
 
+const fileName = path => path.split(/[\\/]/).pop();
+
+/** What the panel says about the picks. `other` is a selected video or sound, which a run does not use. */
+export function describePicks({ refs, refsProblem, refsRefused, image, imageProblem }, other) {
+    const refsNote = refsProblem && (refsRefused ? ' (not allowed)' : ' (not loaded)');
+    const imageName = imageProblem ? `${image ? fileName(image) : 'Earlier image'} (not loaded)` : fileName(image);
+    return {
+        refs: `Refs: ${refs.length}${refsNote}`,
+        refsNotice: refsProblem && `The saved refs are not loaded. ${refsProblem} Click ↻ to load them again, or Clear refs to start a new list.`,
+        selection: other?.name || imageName || 'No media selected',
+        imageNotice: imageProblem && `The saved image is not loaded. ${imageProblem} Click ↻ to load it again, pick another image, or use Clear image.`,
+    };
+}
+
+/** Draw the state of the picks below the gallery. */
+export function showPicks(element, state, other) {
+    const text = describePicks(state, other);
+    for (const [name, notice] of [['refs', text.refsNotice], ['image', text.imageNotice]]) {
+        const line = element.querySelector(`[data-${name}-notice]`);
+        line.textContent = notice;
+        line.hidden = !notice;
+    }
+    element.querySelector('[data-refs-count]').textContent = text.refs;
+    element.querySelector('[data-selection]').textContent = text.selection;
+    element.querySelector('.kiko-clear-refs').disabled = state.refs.length === 0;
+    element.querySelector('.kiko-clear-image').disabled = !state.image && !state.imageProblem;
+}
+
 export function createImageBrowser(id, settings, scope) {
     const element = document.createElement('div');
     element.className = 'ca-tools ca-image-browser';
@@ -39,9 +67,12 @@ export function createImageBrowser(id, settings, scope) {
         <div class="kiko-cardholder" data-view="grid"></div>
         <div class="ca-browser-footer"><span data-file-count></span><div class="kiko-pagination"></div></div>
         <div class="ca-refs-bar"><span data-refs-count role="status">Refs: 0</span></div>
-        <div class="ca-selection"><span class="ca-field-label">Selected media</span><strong data-selection>No media selected</strong></div>
+        <p class="ca-pick-notice" data-refs-notice role="alert" hidden></p>
+        <div class="ca-selection"><div><span class="ca-field-label">Selected media</span><strong data-selection></strong></div></div>
+        <p class="ca-pick-notice" data-image-notice role="alert" hidden></p>
     </div>`;
     element.querySelector('.ca-refs-bar').append(createButton('Clear refs', 'kiko-clear-refs'));
+    element.querySelector('.ca-selection').append(createButton('Clear image', 'kiko-clear-image'));
     const allowed = createSelect([['', FOLDER_MENU_LABEL]], 'kiko-path-presets');
     allowed.setAttribute('aria-label', 'Allowed folders');
     element.querySelector('.kiko-path-controls').append(allowed);

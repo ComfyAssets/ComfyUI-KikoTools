@@ -94,7 +94,10 @@
 .ca-image-browser .ca-browser-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--ca-muted); }
 .ca-image-browser .kiko-pagination { display: flex; flex-wrap: wrap; gap: 4px; }
 .ca-image-browser .kiko-pagination button { font-size: 11px; min-inline-size: 30px; padding-inline: 5px; }
-.ca-image-browser .ca-selection { border-block-start: 1px solid var(--ca-line); padding-block-start: 8px; }
+.ca-image-browser .ca-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-block-start: 1px solid var(--ca-line); padding-block-start: 8px; }
+.ca-image-browser .ca-selection > div { min-inline-size: 0; }
+.ca-image-browser .ca-selection button { flex-shrink: 0; }
+.ca-image-browser .ca-pick-notice { margin: 0; padding: 8px 10px; border: 1px solid var(--ca-error); border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; color: var(--ca-error-text); background: var(--ca-error-bg); }
 .ca-image-browser .ca-selection strong { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .ca-tools .ca-range { display: flex; align-items: center; gap: 10px; flex-shrink: 0; color: var(--ca-muted); font-size: 11px; }
 .ca-tools .ca-range input[type="range"] { flex: 1; inline-size: 60px; min-inline-size: 0; margin: 0; padding: 0; border: 0; min-block-size: 30px; cursor: pointer; }

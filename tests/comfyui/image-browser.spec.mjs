@@ -349,6 +349,11 @@ test('actual host preserves the widget through renderer changes, theme changes a
     });
     await expect(loader).toHaveCount(1);
     await expect(loader.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    // The workflow holds the picked image, and opening it selects the image again.
+    await expect(loader.locator('[data-selection]')).toHaveText('cat & dog.png');
+    await expect(loader.locator('[data-image-notice]')).toBeHidden();
+    const { input, selections } = await (await request.get(`${fixture}/__test__/state`)).json();
+    expect(Object.values(selections).at(-1).image.path).toBe(`${input}/cat & dog.png`);
     await page.evaluate(async () => {
         const { app } = await import('/scripts/app.js');
         app.graph.remove(app.graph._nodes[0]);

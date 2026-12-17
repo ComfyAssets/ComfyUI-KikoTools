@@ -10,7 +10,7 @@ import pytest
 from aiohttp.test_utils import make_mocked_request
 from PIL import Image
 
-from kikotools.base.allowed_folders import FolderNotAllowedError
+from kikotools.base.allowed_folders import NOT_ALLOWED, FolderNotAllowedError
 from kikotools.tools.local_image_loader import node as node_mod
 from tests.conftest import JsonPost
 
@@ -355,6 +355,92 @@ class TestSelectionAndConfig:
         assert run(post(JsonPost(payload, headers=foreign))).status == 403
         assert run(post(JsonPost(payload, content_type="text/plain"))).status == 415
         assert not env.sel.exists()
+
+
+class TestPicksOfAWorkflow:
+    """The panel sends a workflow's saved picks, or none for a new node."""
+
+    def select(self, **payload):
+        return run(node_mod.set_node_selection(req(body={"node_id": 7, **payload})))
+
+    def refs(self, *paths, **extra):
+        payload = {"node_id": 7, "paths": [str(p) for p in paths], **extra}
+        return run(node_mod.set_node_refs(req(body=payload)))
+
+    def load(self):
+        return node_mod.LocalImageLoaderNode().load_media("7")
+
+    def stored(self):
+        return body(run(node_mod.get_node_selection(req({"node_id": "7"}))))
+
+    def test_a_pick_can_be_cleared(self, env):
+        env.sel.write_text(
+            json.dumps({"7": {"image": {"path": str(env.outside / "o.png")}}})
+        )
+        with pytest.raises(FolderNotAllowedError):
+            self.load()
+        assert self.select(path=None, type="image").status == 200
+        image, info, *_ = self.load()
+        assert image.shape == (1, 1, 1, 4) and info == ""
+
+    def test_clearing_one_kind_keeps_the_others(self, env):
+        self.select(path=str(env.root), type="folder")
+        self.select(path=str(env.root / "a.png"), type="image")
+        self.select(path=None, type="image")
+        assert json.loads(env.sel.read_text())["7"] == {
+            "folder": {"path": str(env.root)}
+        }
+        assert self.select(path=None, type="video").status == 200
+
+    def test_a_saved_image_that_is_not_allowed_stops_the_run(self, env):
+        path = str(env.outside / "o.png")
+        r = self.select(path=path, type="image", from_workflow=True)
+        assert r.status == 403
+        with pytest.raises(FolderNotAllowedError, match="allowed_folders.txt"):
+            self.load()
+        assert str(env.outside) not in env.sel.read_text()
+
+        env.comfy.allow(env.outside)
+        assert self.select(path=path, type="image", from_workflow=True).status == 200
+        assert self.load()[0].shape == (1, 4, 4, 3)
+
+    def test_saved_refs_that_are_not_allowed_stop_the_run(self, env):
+        good, bad = env.root / "a.png", env.outside / "o.png"
+        assert self.refs(good).status == 200
+        assert self.refs(good, bad, from_workflow=True).status == 403
+        with pytest.raises(FolderNotAllowedError, match="allowed_folders.txt"):
+            self.load()
+        assert str(env.outside) not in env.sel.read_text()
+
+        env.comfy.allow(env.outside)
+        assert self.refs(good, bad, from_workflow=True).status == 200
+        assert len(self.load()[3]) == 2
+
+    def test_clearing_the_refs_ends_the_stop(self, env):
+        self.refs(env.outside / "o.png", from_workflow=True)
+        assert self.refs().status == 200
+        assert self.load()[3] == []
+
+    def test_a_refused_click_changes_nothing(self, env):
+        good, bad = env.root / "a.png", env.outside / "o.png"
+        self.refs(good)
+        self.select(path=str(good), type="image")
+        assert self.refs(good, bad).status == 403
+        assert self.select(path=str(bad), type="image").status == 403
+        image, _, _, refs, _ = self.load()
+        assert image.shape == (1, 300, 400, 3) and len(refs) == 1
+
+    def test_what_is_stored_for_a_workflow_of_an_older_version(self, env):
+        assert self.stored() == {"image": "", "error": ""}
+        path = str(env.root / "a.png")
+        self.select(path=path, type="image")
+        assert self.stored() == {"image": path, "error": ""}
+        env.sel.write_text(
+            json.dumps({"7": {"image": {"path": str(env.outside / "o.png")}}})
+        )
+        assert self.stored() == {"image": "", "error": NOT_ALLOWED}
+        self.select(path=str(env.outside / "o.png"), type="image", from_workflow=True)
+        assert self.stored() == {"image": "", "error": NOT_ALLOWED}
 
 
 class TestLoadMediaGuard:

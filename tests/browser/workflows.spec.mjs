@@ -235,11 +235,85 @@ test('local image selection persists and the real node loads the selected PNG te
     const output = await executed.json();
     expect(output.shape).toEqual([1, 12, 16, 3]);
     expect(output.folder).toBe((await state(request)).input);
+    const properties = await page.evaluate(id => kikoHost.nodes.get(String(id)).properties, id);
+    expect(properties.kiko_image).toBe(selectedPath);
+    await page.waitForLoadState('networkidle');
     await page.reload();
     await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-    expect(await createNode(page, 'KikoLocalImageLoader')).toBe(id);
-    await expect(page.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    expect(await openWorkflow(page, properties)).toBe(id);
+    await expect(page.locator('[data-selection]')).toHaveText('cat & dog.png');
+    await expect(page.getByRole('button', { name: 'Select image cat & dog.png' })).toHaveAttribute('aria-pressed', 'true');
     expect((await state(request)).selections[String(id)].image.path).toBe(selectedPath);
+});
+
+// ComfyUI creates a workflow's nodes and gives them their saved properties in one go.
+async function openWorkflow(page, properties) {
+    return page.evaluate(async properties => {
+        const creating = kikoHost.createNode('KikoLocalImageLoader');
+        const add = kikoHost.app.graph.add;
+        kikoHost.app.graph.add = function (node) {
+            add.call(this, node);
+            kikoHost.app.graph.add = add;
+            const created = node.onNodeCreated;
+            node.onNodeCreated = function () { created.call(this); this.configure({ properties }); };
+        };
+        return creating;
+    }, properties);
+}
+const runLoader = async (request, id) => {
+    const response = await request.post('/__test__/execute/KikoLocalImageLoader', { data: { unique_id: String(id) } });
+    return { ok: response.ok(), ...await response.json() };
+};
+
+test('a new node does not take over an image another workflow left under its id', async ({ page, request }) => {
+    await expect(await request.post('/__test__/reset', { data: { old_image: 'outside/secret.png' } })).toBeOK();
+    await openHost(page);
+    const id = await createNode(page, 'KikoLocalImageLoader');
+    await expect(page.locator('[data-selection]')).toHaveText('No media selected');
+    await expect(page.getByRole('button', { name: 'Clear image' })).toBeDisabled();
+    await expect.poll(async () => (await state(request)).selections[String(id)]?.folder?.path).toBe((await state(request)).input);
+    const run = await runLoader(request, id);
+    expect([run.ok, run.folder]).toEqual([true, (await state(request)).input]);
+});
+
+test('an image only an older version stored is shown, stops the run while not allowed, and can be cleared', async ({ page, request }) => {
+    await expect(await request.post('/__test__/reset', { data: { old_image: 'outside/secret.png' } })).toBeOK();
+    await openHost(page);
+    const id = await openWorkflow(page, {});
+    const notice = page.locator('[data-image-notice]');
+    await expect(notice).toContainText('allowed_folders.txt');
+    await expect(page.locator('[data-selection]')).toHaveText('Earlier image (not loaded)');
+    await expect(page.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
+    expect((await runLoader(request, id)).error).toContain('allowed_folders.txt');
+
+    await page.getByRole('button', { name: 'Clear image' }).click();
+    await expect(notice).toBeHidden();
+    await expect(page.locator('[data-selection]')).toHaveText('No media selected');
+    await expect.poll(async () => (await runLoader(request, id)).ok).toBe(true);
+});
+
+test('an image of an older workflow that is allowed is taken over and saved', async ({ page, request }) => {
+    await expect(await request.post('/__test__/reset', { data: { old_image: 'input/cat & dog.png' } })).toBeOK();
+    await openHost(page);
+    const id = await openWorkflow(page, {});
+    await expect(page.locator('[data-selection]')).toHaveText('cat & dog.png');
+    expect(await page.evaluate(id => kikoHost.nodes.get(String(id)).properties.kiko_image, id)).toBe(`${(await state(request)).input}/cat & dog.png`);
+    expect((await runLoader(request, id)).shape).toEqual([1, 12, 16, 3]);
+});
+
+test('a saved image that is not allowed loads with the refresh button once its folder is allowed', async ({ page, request }) => {
+    await openHost(page);
+    const secret = `${(await state(request)).outside}/secret.png`;
+    const id = await openWorkflow(page, { kiko_image: secret });
+    await expect(page.locator('[data-image-notice]')).toContainText('not allowed');
+    await expect(page.locator('[data-selection]')).toHaveText('secret.png (not loaded)');
+    expect((await runLoader(request, id)).error).toContain('allowed_folders.txt');
+    await expect(await request.post('/__test__/allow')).toBeOK();
+    await page.locator('.kiko-refresh').click();
+    await expect(page.locator('[data-image-notice]')).toBeHidden();
+    await expect(page.locator('[data-selection]')).toHaveText('secret.png');
+    expect((await runLoader(request, id)).shape).toEqual([1, 12, 16, 3]);
 });
 
 test('gallery navigates folders and lists the allowed ones in its menu', async ({ page, request }) => {
@@ -2337,6 +2411,8 @@ test('a fresh node clears refs another workflow left under the same id', async (
     const path = `${(await state(request)).input}/cat & dog.png`;
     await page.evaluate(({ id, path }) => kikoHost.nodes.get(String(id)).configure({ properties: { kiko_refs: [path] } }), { id: first, path });
     await expect.poll(() => refsState(request, first)).toEqual([path]);
+    // WebKit reports a request that the reload cuts off as a page error.
+    await page.waitForLoadState('networkidle');
     await page.reload();
     await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
     expect(await createNode(page, 'KikoLocalImageLoader')).toBe(first);
@@ -2344,16 +2420,42 @@ test('a fresh node clears refs another workflow left under the same id', async (
     await expect.poll(() => refsState(request, first)).toEqual([]);
 });
 
-test('a rejected restore clears the server refs and keeps the saved properties', async ({ page, request }) => {
+test('saved refs that are not allowed are kept, stop the run, and load with the refresh button', async ({ page, request }) => {
     await openHost(page);
-    const id = await createNode(page, 'KikoLocalImageLoader');
-    const input = (await state(request)).input;
-    await refCard(page, 'cat & dog.png').click({ modifiers: ['Control'] });
-    await expect.poll(() => refsState(request, id)).toEqual([`${input}/cat & dog.png`]);
-    const outside = `${(await state(request)).outside}/secret.png`;
-    await page.evaluate(({ id, outside }) => kikoHost.nodes.get(String(id)).configure({ properties: { kiko_refs: [outside] } }), { id, outside });
-    await expect(page.locator('.kiko-status-message')).toContainText('were not loaded and were cleared');
+    const { input, outside } = await state(request);
+    const saved = [`${input}/cat & dog.png`, `${outside}/secret.png`];
+    const id = await openWorkflow(page, { kiko_refs: saved });
+    const notice = page.locator('[data-refs-notice]');
+    const count = page.locator('[data-refs-count]');
+    const properties = () => page.evaluate(id => kikoHost.nodes.get(String(id)).properties.kiko_refs, id);
+    await expect(page.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    await expect(notice).toContainText('allowed_folders.txt');
+    await expect(count).toHaveText('Refs: 2 (not allowed)');
+    expect((await runLoader(request, id)).error).toContain('allowed_folders.txt');
+
+    // Another pick does not replace the saved list.
+    await page.locator('.kiko-folder-name').filter({ hasText: /^sub$/ }).click();
+    await refCard(page, 'forest.png').click({ modifiers: ['Control'] });
+    await expect(page.locator('.kiko-status-message')).toContainText('saved refs are kept');
+    await expect(count).toHaveText('Refs: 2 (not allowed)');
+    expect(await properties()).toEqual(saved);
+    expect((await runLoader(request, id)).error).toContain('allowed_folders.txt');
+
+    await expect(await request.post('/__test__/allow')).toBeOK();
+    await page.locator('.kiko-refresh').click();
+    await expect(notice).toBeHidden();
+    await expect(count).toHaveText('Refs: 2');
+    expect(await properties()).toEqual(saved);
+    expect((await runLoader(request, id)).refs).toBe(2);
+});
+
+test('clear refs gives up saved refs that are not allowed', async ({ page, request }) => {
+    await openHost(page);
+    const id = await openWorkflow(page, { kiko_refs: [`${(await state(request)).outside}/secret.png`] });
+    await expect(page.locator('[data-refs-notice]')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear refs' }).click();
+    await expect(page.locator('[data-refs-notice]')).toBeHidden();
     await expect(page.locator('[data-refs-count]')).toHaveText('Refs: 0');
-    await expect.poll(() => refsState(request, id)).toEqual([]);
-    expect(await page.evaluate(id => kikoHost.nodes.get(String(id)).properties.kiko_refs, id)).toEqual([outside]);
+    await expect.poll(async () => (await runLoader(request, id)).refs).toBe(0);
+    expect(await page.evaluate(id => kikoHost.nodes.get(String(id)).properties.kiko_refs, id)).toEqual([]);
 });

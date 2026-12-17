@@ -29,6 +29,12 @@
     "functions": 86,
     "statements": 98
   },
+  "controllers/image-picks.js": {
+    "lines": 98,
+    "branches": 95,
+    "functions": 98,
+    "statements": 98
+  },
   "display_any.js": {
     "lines": 98,
     "branches": 98,

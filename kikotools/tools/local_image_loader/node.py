@@ -43,11 +43,14 @@ MAX_PER_PAGE = 200
 DEFAULT_PER_PAGE = 50
 MAX_DIRECTORY_SUGGESTIONS = 50
 MAX_REFS = 256
+# Stands for the picks of a workflow that are not allowed, without their paths, so that
+# a run stops instead of going on without them.
+REFUSED_KEY = "not_allowed"
 MOVED_KEY = "saved_paths_noted_in"
 PICK_NOT_ALLOWED = (
     "An image or folder picked in the Local Image Loader is not in an allowed folder. "
-    f"The person who runs ComfyUI can allow it: add its folder to {SETTINGS_LABEL} and "
-    "run again. Or pick another one."
+    f"The person who runs ComfyUI can allow it: add its folder to {SETTINGS_LABEL}, "
+    "click Refresh in the node and run again. Or pick another one, or clear the pick."
 )
 
 NODE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -173,6 +176,9 @@ class LocalImageLoaderNode(ComfyAssetsBaseNode):
         saved = load_selections().get(str(unique_id), {})
         folders = allowed_folders()
 
+        if any(_is_refused(saved, kind) for kind in ("image", "refs")):
+            raise FolderNotAllowedError(PICK_NOT_ALLOWED)
+
         image, info, folder = self._load_image(_picked_path(saved, "image"), folders)
 
         # The folder the gallery shows wins over the picked image's folder, so
@@ -237,6 +243,12 @@ def _picked_path(saved: Dict[str, Any], kind: str) -> Any:
     return entry.get("path") if isinstance(entry, dict) else None
 
 
+def _is_refused(saved: Dict[str, Any], kind: str) -> bool:
+    """Whether the workflow came with picks of this kind that are not allowed."""
+    entry = saved.get(kind)
+    return isinstance(entry, dict) and entry.get(REFUSED_KEY) is True
+
+
 def _require_allowed(path: Any, folders: Sequence[AllowedFolder]) -> str:
     """The real path, or an error that tells the user how to allow the folder."""
     real = resolve_in(path, folders)
@@ -292,8 +304,29 @@ def _parse_paging(query) -> Tuple[int, int]:
     return page, max(1, min(per_page, MAX_PER_PAGE))
 
 
+def _store_pick(node_id: Any, kind: str, entry: Optional[Dict[str, Any]]) -> None:
+    """Replace one kind of selection of a node, or remove it with None."""
+    selections = load_selections()
+    kept = selections.get(str(node_id), {})
+    kept = {key: value for key, value in kept.items() if key != kind}
+    if entry is not None:
+        kept[kind] = entry
+    save_selections({**selections, str(node_id): kept})
+
+
+def _refuse_pick(data: Dict[str, Any], kind: str):
+    """Answer 403. Picks saved in a workflow also stop its runs until they work."""
+    if data.get("from_workflow") is True:
+        _store_pick(data["node_id"], kind, {REFUSED_KEY: True})
+    return _error(403, NOT_ALLOWED)
+
+
 async def set_node_selection(request):
-    """Store the selected media or folder for a node (in allowed folders only)."""
+    """Store the selected media or folder for a node (in allowed folders only).
+
+    A path of null clears the selection. ``from_workflow`` marks a pick that the panel
+    restores, as opposed to a click.
+    """
     data, refusal = await read_json_post(request)
     if refusal:
         return _error(*refusal)
@@ -301,13 +334,12 @@ async def set_node_selection(request):
     node_id = data.get("node_id")
     path = data.get("path")
     media_type = data.get("type")
-    if (
-        node_id is None
-        or not isinstance(path, str)
-        or not path
-        or "\0" in path
-        or media_type not in ("folder", *MEDIA_KINDS)
-    ):
+    if node_id is None or media_type not in ("folder", *MEDIA_KINDS):
+        return _error(400, "Missing required data.")
+    if "path" in data and path is None:
+        _store_pick(node_id, media_type, None)
+        return web.json_response({"status": "ok"})
+    if not isinstance(path, str) or not path or "\0" in path:
         return _error(400, "Missing required data.")
 
     if media_type == "folder":
@@ -318,12 +350,25 @@ async def set_node_selection(request):
         # The frontend also selects video/audio; load_media only ever reads images.
         allowed = resolve_media(path, allowed_folders(), MEDIA_KINDS) is not None
     if not allowed:
-        return _error(403, NOT_ALLOWED)
+        return _refuse_pick(data, media_type)
 
-    selections = load_selections()
-    selections.setdefault(str(node_id), {})[media_type] = {"path": path}
-    save_selections(selections)
+    _store_pick(node_id, media_type, {"path": path})
     return web.json_response({"status": "ok"})
+
+
+async def get_node_selection(request):
+    """The image a run of this node would use, for workflows that do not name it.
+
+    Older versions kept the picked image only here. A path that is not allowed is not
+    returned.
+    """
+    saved = load_selections().get(str(request.query.get("node_id", "")), {})
+    path = _picked_path(saved, "image")
+    allowed = bool(path) and resolve_allowed(path) is not None
+    refused = _is_refused(saved, "image") or (bool(path) and not allowed)
+    return web.json_response(
+        {"image": path if allowed else "", "error": NOT_ALLOWED if refused else ""}
+    )
 
 
 async def set_node_refs(request):
@@ -345,11 +390,9 @@ async def set_node_refs(request):
 
     folders = allowed_folders()
     if not all(resolve_media(path, folders) for path in paths):
-        return _error(403, NOT_ALLOWED)
+        return _refuse_pick(data, "refs")
 
-    selections = load_selections()
-    selections.setdefault(str(node_id), {})["refs"] = {"paths": paths}
-    save_selections(selections)
+    _store_pick(node_id, "refs", {"paths": paths})
     return web.json_response({"status": "ok"})
 
 
@@ -497,6 +540,7 @@ try:
     _routes = prompt_server.routes
     _prefix = "/kiko_local_image_loader"
     _routes.post(f"{_prefix}/set_node_selection")(set_node_selection)
+    _routes.get(f"{_prefix}/get_node_selection")(get_node_selection)
     _routes.post(f"{_prefix}/set_node_refs")(set_node_refs)
     _routes.get(f"{_prefix}/allowed_folders")(get_allowed_folders)
     _routes.get(f"{_prefix}/images")(get_local_images)

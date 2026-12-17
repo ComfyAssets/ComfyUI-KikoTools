@@ -35,6 +35,8 @@ The first pick sets the size. The node scales each other pick to cover that size
 
 Refs are images only, up to 256. The workflow saves the picks, and a file that is missing when you queue is skipped with a warning in the console.
 
+Saved refs that are not in an allowed folder are kept, and the bar shows `Refs: N (not allowed)`. The run stops until you allow their folder and click **↻**. You can't add other refs to the list before that; **Clear refs** starts a new one.
+
 ### Gallery controls
 
 - **Allowed folders**: opens one of the folders the node may read. To add a folder, see below.
@@ -44,6 +46,7 @@ Refs are images only, up to 256. The workflow saves the picks, and a file that i
 - **Grid** or **List** layout, and a **Thumbnail size** slider from 128 to 384 px.
 - Page controls at the bottom split large folders.
 - Double-click a file to open it full size in a new browser tab.
+- **Clear image** removes the selected image. The workflow saves the selected image, and a new node starts without one.
 
 ### Allow another folder
 
@@ -86,7 +89,7 @@ Local Image Loader [refs]         → Create H3 RefMod [refs_bundle] → Save H3
 
 **The folder does not load.** Check that the path exists and ComfyUI can read it. If the panel says that the folder is not allowed, add it to `allowed_folders.txt` (see above). A link inside an allowed folder is listed only when the place it leads to is allowed too.
 
-**The run stops with "not in an allowed folder".** The workflow uses a picked image or folder that is not allowed on this computer. Allow its folder, or pick another one.
+**The run stops with "not in an allowed folder".** The workflow uses a picked image, folder or ref that is not allowed on this computer, and the panel shows which. Allow its folder and click **↻**, pick another one, or use **Clear image** or **Clear refs**.
 
 **A ref is missing from `refs`.** The file was moved or deleted. The console names the skipped file.
 
