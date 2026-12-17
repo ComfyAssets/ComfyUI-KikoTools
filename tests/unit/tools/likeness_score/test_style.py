@@ -50,6 +50,16 @@ def test_the_shorter_side_becomes_256(height, width):
     assert int((middle > 0).sum()) == 64
 
 
+def test_the_resize_is_bicubic():
+    # Only bicubic overshoots beside an edge; bilinear and nearest stay in range.
+    image = torch.full((1024, 1024, 3), 0.25)
+    image[:, 514:] = 0.75
+
+    red = style.preprocess(image)[0, 0] * 0.229 + 0.485
+
+    assert red.min() < 0.24 and red.max() > 0.76
+
+
 # --- network ----------------------------------------------------------------
 
 

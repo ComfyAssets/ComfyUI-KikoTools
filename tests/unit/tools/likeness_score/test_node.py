@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
-from kikotools.tools.likeness_score import KikoLikenessScoreNode, node
+from kikotools.tools.likeness_score import KikoLikenessScoreNode, logic, node
 from kikotools.tools.local_image_loader.logic import create_empty_tensor
 
 
@@ -115,9 +115,11 @@ def test_without_a_style_reference_nothing_of_dinov2_is_touched(scored):
 def test_scores_the_style_too(scored):
     scored["scores"], scored["style_scores"] = [0.2, -1.0], [0.9758, 0.5]
 
+    images = torch.rand(2, 64, 64, 3)
+
     out, scores, report, best, style = KikoLikenessScoreNode().score(
         torch.rand(1, 32, 32, 3),
-        torch.rand(2, 64, 64, 3),
+        images,
         True,
         "a\nb",
         torch.rand(40, 16, 16, 3),
@@ -127,6 +129,7 @@ def test_scores_the_style_too(scored):
     assert "transformers" in scored["packages"]
     assert scores == [0.2, -1.0]
     assert style == [0.9758, 0.5]
+    assert torch.equal(out, logic.add_strips(images, scores, style))
     assert best == 0  # the style does not choose the best image
     assert "40 style pictures" in report
     assert "style  98%  a" in report
