@@ -198,6 +198,10 @@ Second prompt
 class TestBatchPromptsNode:
     """Test BatchPromptsNode class."""
 
+    @pytest.fixture(autouse=True)
+    def allowed(self, tmp_path, comfy):
+        comfy.allow(tmp_path)
+
     def test_node_input_types(self):
         """Test node input type definitions."""
         input_types = BatchPromptsNode.INPUT_TYPES()

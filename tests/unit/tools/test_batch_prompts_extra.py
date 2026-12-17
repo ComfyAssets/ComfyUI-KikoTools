@@ -159,6 +159,11 @@ class TestLogic:
 
 
 class TestNode:
+
+    @pytest.fixture(autouse=True)
+    def allowed(self, tmp_path, comfy):
+        comfy.allow(tmp_path)
+
     def run(self, node, prompt_file, **kw):
         args = dict(
             prompt_file=prompt_file,
@@ -235,7 +240,7 @@ class TestNode:
         out = self.run(BatchPromptsNode(), "rel.txt", index=1)
         assert out[2] == "y"
 
-    def test_relative_path_falls_back_to_cwd(self, state, tmp_path, monkeypatch):
+    def test_relative_path_needs_an_input_folder(self, state, tmp_path, monkeypatch):
         import sys
 
         def boom():
@@ -246,7 +251,8 @@ class TestNode:
         )
         monkeypatch.chdir(tmp_path)
         (tmp_path / "cwd.txt").write_text("only")
-        assert self.run(BatchPromptsNode(), "cwd.txt")[2] == "only"
+        with pytest.raises(ValueError, match="allowed_folders.txt"):
+            self.run(BatchPromptsNode(), "cwd.txt")
 
     def test_missing_file_raises(self, state, tmp_path):
         with pytest.raises(ValueError, match="Invalid prompt file"):
