@@ -23,7 +23,7 @@ from kikotools.tools.model_settings.node import model_paths
 from kikotools.tools.xyz_helpers.lora_folder_batch.node import LoRAFolderBatchNode
 from tests.conftest import JsonPost
 
-SHARES = ["//private/share/x", r"\\private\share\x", r"\\?\UNC\private\share\x"]
+SHARES = ["//unlisted/share/x", r"\\unlisted\share\x", r"\\?\UNC\unlisted\share\x"]
 
 
 def get(handler, **query):
@@ -41,7 +41,7 @@ def private(comfy, tmp_path, monkeypatch):
     """A folder next to ComfyUI that nobody allowed, and the loader's own files."""
     monkeypatch.setattr(loader, "CONFIG_FILE", str(tmp_path / "config.json"))
     monkeypatch.setattr(loader, "SELECTIONS_FILE", str(tmp_path / "selections.json"))
-    folder = tmp_path / "private"
+    folder = tmp_path / "unlisted"
     (folder / "sub").mkdir(parents=True)
     Image.new("RGB", (4, 4)).save(folder / "a.png")
     (folder / "p.txt").write_text("one --- two")
@@ -50,8 +50,9 @@ def private(comfy, tmp_path, monkeypatch):
 
 
 def spellings(private, name, inside):
-    """The refused path in several forms. All of them hold the word "private"."""
-    up = os.path.join(str(inside), "..", "..", "private", name)
+    """The refused path in several forms. All of them hold the word "unlisted",
+    which no system folder uses: on macOS every temporary folder is below /private."""
+    up = os.path.join(str(inside), "..", "..", "unlisted", name)
     return [str(private / name), up, str(private / "missing" / name), *SHARES]
 
 
@@ -73,20 +74,20 @@ class TestLoaderRoutes:
                 post(loader.set_node_refs, node_id=1, paths=[path]).status,
             ]
             assert answers == [403] * 6, path
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
     def test_folder_completion_does_not_look_either(self, comfy, private, disk):
         for path in (str(private) + os.sep, str(private), *SHARES):
             disk.seen.clear()
             answer = json.loads(get(loader.list_directories, path=path).text)
             assert answer == {"directories": []}, path
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
     def test_folders_an_older_version_saved_are_not_trusted(self, comfy, private, disk):
         loader.save_config({"saved_paths": [str(private)], "last_path": str(private)})
         assert get(loader.view_image, filepath=str(private / "a.png")).status == 403
         assert json.loads(get(loader.get_last_path).text) == {"last_path": ""}
-        assert disk.about("private") == []
+        assert disk.about("unlisted") == []
 
     def test_no_route_adds_a_folder(self):
         assert not hasattr(loader, "save_paths")
@@ -103,17 +104,17 @@ class TestLoaderRoutes:
             disk.seen.clear()
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 loader.LocalImageLoaderNode().load_media("1")
-            assert disk.about("private") == [], pick
+            assert disk.about("unlisted") == [], pick
 
 
 class TestNodesWithAPath:
     def test_batch_prompts(self, comfy, private, disk):
-        up = os.path.join("..", "..", "private", "p.txt")
+        up = os.path.join("..", "..", "unlisted", "p.txt")
         for path in [up, *spellings(private, "p.txt", comfy.input)]:
             disk.seen.clear()
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 BatchPromptsNode().process_batch_prompts(path, 0, False, True, True)
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
     def test_batch_prompts_errors_keep_the_server_path(self, comfy):
         with pytest.raises(ValueError) as caught:
@@ -127,19 +128,19 @@ class TestNodesWithAPath:
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 LoRAFolderBatchNode().batch_loras(path, "1.0", "sequential")
             assert LoRAFolderBatchNode.IS_CHANGED(folder_path=path)
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
     def test_checkpoint_folder(self, comfy, private, disk):
         for path in spellings(private, "", comfy.models):
             disk.seen.clear()
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 list_checkpoint_entries(path)
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
     def test_a_relative_folder_stays_in_its_model_root(self, comfy, private, disk):
-        up = os.path.join("..", "..", "..", "private")
+        up = os.path.join("..", "..", "..", "unlisted")
         assert list_checkpoint_entries(up) == []
-        assert disk.about("private") == []
+        assert disk.about("unlisted") == []
 
     def test_links_in_an_allowed_folder_do_not_reach_out(self, comfy, private):
         shared = private.parent / "shared"
@@ -154,35 +155,38 @@ class TestNodesWithAPath:
         for path in spellings(private, "m.safetensors", comfy.models):
             disk.seen.clear()
             assert model_paths(path) == [], path
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
 
 
 class TestWhereFilesAreSaved:
     def test_save_image(self, comfy, private, disk):
-        up = os.path.join("..", "..", "private", "x")
-        for prefix in [up, str(private / "x"), *SHARES, r"\\private\share"]:
+        up = os.path.join("..", "..", "unlisted", "x")
+        for prefix in [up, str(private / "x"), *SHARES, r"\\unlisted\share"]:
             disk.seen.clear()
             with pytest.raises(ValueError):
                 get_save_image_path(prefix, 1, ".png", str(comfy.output))
-            assert disk.about("private") == [], prefix
+            assert disk.about("unlisted") == [], prefix
 
     def test_compare_sheet(self, comfy, private, disk):
-        for name in ["../../../private/x", str(private), *SHARES, "a/../../private"]:
+        for name in ["../../../unlisted/x", str(private), *SHARES, "a/../../unlisted"]:
             disk.seen.clear()
             with pytest.raises(ValueError):
                 resolve_run_dir(str(comfy.output), name)
-            assert disk.about("private") == [], name
+            assert disk.about("unlisted") == [], name
 
     def test_downloads(self, comfy, private, disk):
-        paths = ["../private", "models/../../private", str(private), *SHARES]
-        paths += [str(private / "missing"), str(comfy.models / ".." / ".." / "private")]
+        paths = ["../unlisted", "models/../../unlisted", str(private), *SHARES]
+        paths += [
+            str(private / "missing"),
+            str(comfy.models / ".." / ".." / "unlisted"),
+        ]
         answers = set()
         for path in paths:
             disk.seen.clear()
             with pytest.raises(ValueError) as caught:
                 CustomDownloader().resolve_output_dir(path)
             answers.add(str(caught.value))
-            assert disk.about("private") == [], path
+            assert disk.about("unlisted") == [], path
         assert len(answers) == 1
         assert str(comfy.base) not in answers.pop()
 
