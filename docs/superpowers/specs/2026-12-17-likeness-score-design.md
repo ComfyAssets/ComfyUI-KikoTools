@@ -2,7 +2,7 @@
 
 Requested on 2026-12-17.
 
-Amended the same day to fit this repo and to match what Fizgig actually runs, and again after 1.12.0 to add the `face` option.
+Amended the same day to fit this repo and to match what Fizgig actually runs, and again after 1.12.0 to add the `face` option, the outline around the best image and `best_from`.
 
 ## Problem
 
@@ -38,13 +38,16 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
 - `annotate`, BOOLEAN, default true: print the score on each output image.
 
 - `style_reference`, optional IMAGE: the pictures whose look the images are compared with, normally the training set. The Local Image Loader's `refs_preview` output gives up to 256 picked images as one batch. Without this input there is no style score and DINOv2 is neither downloaded nor loaded.
-- `face`, optional dropdown, "largest" (default) or "best match": which face of an image is scored. It is the last input, so the widget values in saved workflows keep their places. A call without it means "largest", and an unknown value is an error.
+- `face`, optional dropdown, "largest" (default) or "best match": which face of an image is scored. A call without it means "largest", and an unknown value is an error.
+- `best_from`, optional INT, default 0, minimum 0: the first image that can be the best one. A value at or past the batch size, or below 0, is an error that names the value and the number of images, before any model is fetched.
+
+`face` and then `best_from` come last, in the order they were added, so the widget values in saved workflows keep their places.
 
 **Outputs**
-- `images`, IMAGE: the input batch. When `annotate` is on, each image gets a strip added below it with its score, so no pixels are hidden and the output is taller than the input. The strip says "likeness 76%", colored green for match (0.42 or more), yellow for borderline (0.36 or more) and red below that. With a style score the strip has two halves, likeness on the left and "style 97%" on the right, each in its own color. An image with no face says "no face".
+- `images`, IMAGE: the input batch. When `annotate` is on, each image gets a strip added below it with its score, so the output is taller than the input, and the best image gets a gold outline. The strip hides no pixels; the outline covers a thin edge of one image. The strip says "likeness 76%", colored green for match (0.42 or more), yellow for borderline (0.36 or more) and red below that. With a style score the strip has two halves, likeness on the left and "style 97%" on the right, each in its own color. An image with no face says "no face".
 - `scores`, FLOAT, as a list: one per image. An image with no face gets -1.
 - `report`, STRING: the images ranked by score, with the reference count and the thresholds, ready for a text-save node.
-- `best_index`, INT: the index of the highest likeness score, or -1 when no image has a face.
+- `best_index`, INT: the index of the highest likeness score, or -1 when no image that counts for `best_from` has a face. It counts from 0 over all images.
 - `style_scores`, FLOAT, as a list: one per image, 0-1, or -1 for every image when `style_reference` is not connected. It is the last output, so the others keep their positions.
 
 **Behavior**
@@ -55,6 +58,15 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
   - Why: in a picture with several people the largest face can be someone else's, and then the score is theirs. Contact sheets with a second person in the prompt read low although the subject looked right.
   - The score is never below the "largest" one, because the largest face is one of the candidates. It can flatter an image where a stranger happens to look more like the person, and it is not Fizgig's number, so the two must not be compared. The report names the choice when it is "best match". The strip, the outputs, the thresholds and the style score do not change.
   - The network is loaded once per run, the faces are embedded one at a time, and the run can be cancelled between faces.
+- The best image is the one with the highest likeness, the first of equals. The style does not count.
+  - Images before `best_from` are scored, ranked and annotated, but cannot be the best. Why: a sheet often starts with a real photo for comparison, and that photo nearly always scores highest.
+  - The report marks the best image and the ones left out, and says from which image the best was chosen. The ranking and the numbers do not depend on `best_from`.
+- The outline is drawn only with `annotate` on and only when there is a best image.
+  - It goes around the whole tile, strip included, and stays inside it, so tile sizes do not change and sheets still line up.
+  - The gold is 1% of the image's shorter side wide, at least 2 pixels: 10 on a 1024 pixel image, about 7 once the sheet is scaled to 728. It is more orange than the yellow of a borderline strip. A dark line on its inner edge, 0.2% and at least 1 pixel, separates it from bright or golden pictures and from that strip.
+  - On an image a few pixels wide it gets thinner, the dark line first, so that it never meets itself.
+  - The text on that tile's strip moves up by half the outline's width. Without that the outline cuts off the "y" of "style".
+  - The outline is opaque. Every other pixel keeps its alpha, the other images do not change, and the input tensor is never written to.
 - The outputs keep the scale of Fizgig's files: `scores` are cosine similarities, at most 1 and slightly below 0 for some strangers, and `style_scores` are 0-1. Only the strip and the report use percentages.
 - The shown likeness is rounded to four decimals before it becomes a percentage, because Fizgig saves four and its gallery rounds what was saved. The `scores` output, the verdict and the ranking use the exact value.
 - A picture with transparency is laid on white before either score, as in Fizgig, so colors hidden under transparent pixels do not count. The annotated output keeps its own alpha.

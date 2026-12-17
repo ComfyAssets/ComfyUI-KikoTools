@@ -9,6 +9,17 @@
   score counts, whatever the size of the face. The default, `largest`, scores the
   largest face as before, like Fizgig. The two are not comparable: `best match`
   gives the same or a higher score.
+- Kiko Likeness Score: with `annotate` on, the image with the best likeness gets
+  a gold outline around its whole tile. It stays inside the tile, so sizes do not
+  change, and covers about 1% of the image's shorter side.
+- Kiko Likeness Score: a `best_from` input. Images before it are still scored and
+  reported, but cannot be the best one. Set it to 1 when image 0 is a real photo.
+  The default of 0 gives the same `best_index` as before.
+
+### Changed
+
+- Kiko Likeness Score: the report marks the best image, and the images that
+  `best_from` leaves out.
 
 ## 1.12.0
 

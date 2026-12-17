@@ -408,9 +408,10 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
 - **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
 - **`labels`** (optional): one label per image, each on its own line, used in the report
-- **`annotate`**: adds a strip with the score in percent below each image, so no pixels are hidden and the output is taller than the input
+- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 1% of its shorter side
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
 - **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
+- **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count
 
 | Likeness | Verdict | Strip |
 |----------|---------|-------|
@@ -425,6 +426,10 @@ The likeness is the mean cosine similarity of the image's face to the reference 
 
 `best match` gives the same or a higher score than `largest`, never a lower one. It can flatter an image where a stranger happens to look more like the person. It is not Fizgig's number, so do not compare `best match` scores with `largest` scores or with Fizgig's.
 
+**The best image**: the one with the highest likeness; the style does not count, and the first of equals wins. It gets the gold outline, its index is the `best_index` output, and the report marks it.
+
+When image 0 of the batch is a real photo, for comparison, it nearly always has the highest score. Set `best_from` to 1 to leave it out: it is still scored and listed in the report, but the best image is chosen from image 1 on. `best_index` still counts from 0 over all images. With a higher value the first 2, 3 or more images are left out. A value that leaves no image is an error.
+
 **Style score**: how close an image is to the picture set as a whole (texture, palette, line, medium), not who is in it. It is Fizgig's Style score: the similarity to the 8 closest pictures of the set, on a scale where unrelated pictures read about 10%. Its half of the strip is green from 70%, yellow from 40% and red below. To use it:
 
 1. Add a [Local Image Loader](#-local-image-loader), open the training folder and pick the pictures as refs (Ctrl-click, or Cmd-click on a Mac).
@@ -437,7 +442,7 @@ An image that arrives with transparency is laid on white before it is scored, li
 
 The loader scales and crops every picture to the size of the first one. With pictures of different shapes the score can differ from Fizgig's, which reads each file as it is.
 
-**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
+**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image that counts for `best_from` has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
 
 **Models**: the files are downloaded to `models/face_identity/` when they are first needed, pinned to a revision and checked by SHA-256.
 
