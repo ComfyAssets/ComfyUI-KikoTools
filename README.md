@@ -595,8 +595,9 @@ D:\My Pictures\training
 
 - The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included.
 - Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
-- Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. The console names each line that is not used, and why.
+- Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
 - A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
+- Behind a reverse proxy, let it pass on the `Host` header, or send `X-Forwarded-Host` (nginx: `proxy_set_header Host $http_host;`), or picking images in the Local Image Loader fails. A script that posts to the KikoTools routes must send an `Origin` header with ComfyUI's own address.
 - A line that starts with `#` is a comment. Save the file as UTF-8.
 
 #### 📂 Local Image Loader
@@ -638,7 +639,7 @@ Download models, LoRAs, and other assets directly from CivitAI, HuggingFace, and
 - **Custom Filenames**: Override auto-detected filenames when needed
 - **SHA256 Check**: Optional expected hash; a download that does not match is discarded, and an existing file is checked instead of trusted
 
-**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it; when the computer itself can't look up internet names, only Civitai and Hugging Face downloads work that way. Files are saved only inside ComfyUI's model folders.
+**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. With a VPN or DNS tool that answers every name with a 198.18.x.x address ("fake IP"), only Civitai and Hugging Face downloads over https work. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it; when the computer itself can't look up internet names, only Civitai and Hugging Face downloads work that way. Files are saved only inside ComfyUI's model folders.
 
 **Platform Features:**
 - **CivitAI**: Model page URLs, version-specific downloads, API authentication; civitai.com, civitai.green and civitai.red links

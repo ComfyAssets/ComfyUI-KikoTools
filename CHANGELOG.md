@@ -11,13 +11,16 @@ These changes follow the Comfy Registry security review.
   ComfyUI's input and output folders are always allowed. The Local Image Loader,
   Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model
   Recommended Settings all use this list, and the last three also ComfyUI's model
-  folders. Network shares and mapped network drives are not accepted.
+  folders. Network shares and mapped network drives are not accepted, also when
+  ComfyUI's own input or output folder is on one. Saving there still works.
 - Model Downloader: downloads only connect to public internet addresses, also
   after a redirect. Addresses on your own network are refused. File names that
   Windows reserves are refused too.
 - Messages from these nodes and routes name files relative to ComfyUI, without the full
   path on the computer.
-- The routes that save something accept only JSON from ComfyUI's own page.
+- The routes that save something accept only JSON from ComfyUI's own page. A
+  reverse proxy must pass on `Host` or send `X-Forwarded-Host`, and a script must
+  send an `Origin` header.
 
 ### Changed
 
