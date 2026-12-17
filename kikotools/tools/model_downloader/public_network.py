@@ -25,6 +25,9 @@ IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 Endpoint = Tuple[int, int, int, Tuple[Any, ...]]
 
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+# DNS tools in "fake IP" mode answer every name with an address from this range, and
+# send a connection to it on to the real site.
+_PLACEHOLDERS = ipaddress.IPv4Network("198.18.0.0/15")
 # Behind a proxy this machine often cannot look up public names. Then only these are
 # left to the proxy: the sites the downloaders support and the storage they redirect to.
 _KNOWN_PUBLIC = (
@@ -84,9 +87,30 @@ def _look_up(host: str, port: int) -> List[Endpoint]:
     return [(family, kind, proto, where) for family, kind, proto, _, where in found]
 
 
-def _require_public(endpoints: List[Endpoint]) -> None:
-    if not endpoints or not all(
-        is_public_address(str(where[0])) for *_, where in endpoints
+def _is_known_public(host: str) -> bool:
+    name = host.lower()
+    return any(name == site or name.endswith(f".{site}") for site in _KNOWN_PUBLIC)
+
+
+def _is_placeholder(text: str) -> bool:
+    """Whether an address is one that some DNS tools answer every name with."""
+    try:
+        return ipaddress.ip_address(text) in _PLACEHOLDERS
+    except ValueError:
+        return False
+
+
+def _require_public(endpoints: List[Endpoint], host: str, tls: bool) -> None:
+    """Refuse a host unless every address it has may be used.
+
+    A placeholder address is accepted for a supported site over https: there the
+    certificate proves that the DNS tool passed the connection on to that site.
+    """
+    placeholders = tls and _is_known_public(host)
+    addresses = [str(where[0]) for *_, where in endpoints]
+    if not addresses or not all(
+        is_public_address(address) or (placeholders and _is_placeholder(address))
+        for address in addresses
     ):
         raise AddressNotPublicError()
 
@@ -105,7 +129,9 @@ def _connect_to(endpoint: Endpoint, timeout: Any) -> socket.socket:
     return connection
 
 
-def connect_public(host: str, port: int, timeout: Any) -> socket.socket:
+def connect_public(
+    host: str, port: int, timeout: Any, tls: bool = False
+) -> socket.socket:
     """Connect to a host, to an address that was just found to be public.
 
     Raises AddressNotPublicError when the name does not exist too, so that the answer
@@ -115,7 +141,7 @@ def connect_public(host: str, port: int, timeout: Any) -> socket.socket:
         endpoints = _look_up(host, port)
     except (OSError, UnicodeError):
         raise AddressNotPublicError() from None
-    _require_public(endpoints)
+    _require_public(endpoints, host, tls)
     error: Optional[OSError] = None
     for endpoint in endpoints:
         try:
@@ -136,7 +162,7 @@ class PublicHTTPSConnection(http.client.HTTPSConnection):
     """The same over TLS. The certificate is checked for the name, not the address."""
 
     def connect(self) -> None:
-        raw = connect_public(self.host, self.port, self.timeout)
+        raw = connect_public(self.host, self.port, self.timeout, tls=True)
         try:
             self.sock = _tls_context().wrap_socket(raw, server_hostname=self.host)
         except BaseException:
@@ -148,10 +174,6 @@ def _tls_context() -> ssl.SSLContext:
     context = ssl.create_default_context()
     context.set_alpn_protocols(["http/1.1"])
     return context
-
-
-def _is_known_public(host: str) -> bool:
-    return any(host == site or host.endswith(f".{site}") for site in _KNOWN_PUBLIC)
 
 
 def _check_proxied_host(request: Any) -> None:
@@ -174,7 +196,7 @@ def _check_proxied_host(request: Any) -> None:
         if _is_known_public(host):
             return
         raise AddressNotPublicError() from None
-    _require_public(endpoints)
+    _require_public(endpoints, host, tls=parts.scheme.lower() == "https")
 
 
 class _ProxyHandler(urllib.request.ProxyHandler):

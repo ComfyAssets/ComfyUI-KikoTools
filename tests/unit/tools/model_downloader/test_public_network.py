@@ -164,7 +164,7 @@ class TestConnecting:
 
     def test_tls_checks_the_name_and_not_the_address(self, internet, monkeypatch):
         internet.names["a.example"] = [PUBLIC]
-        monkeypatch.setattr(net, "connect_public", lambda *a: socket.socket())
+        monkeypatch.setattr(net, "connect_public", lambda *a, **k: socket.socket())
         seen = {}
 
         def wrap(context, raw, server_hostname=None, **kwargs):
@@ -192,6 +192,49 @@ class TestConnecting:
         with pytest.raises(urllib.error.URLError):
             net.build_opener().open(url)
         assert internet.lookups == []
+
+
+class TestPlaceholderAddresses:
+    """Some DNS tools answer every name with an address from 198.18.0.0/15."""
+
+    FAKE = "198.18.0.7"
+
+    def attempt(self, internet, url, answers):
+        host = urllib.request.Request(url).host
+        internet.names[host] = answers
+        try:
+            net.build_opener().open(url)
+        except net.AddressNotPublicError:
+            return "refused"
+        except OSError:
+            return "connected"
+
+    @pytest.mark.parametrize(
+        "host", ["huggingface.co", "cas-bridge.xethub.hf.co", "civitai.com"]
+    )
+    @pytest.mark.parametrize("address", [FAKE, "198.19.255.254"])
+    def test_supported_sites_over_https(self, internet, host, address):
+        url = f"https://{host}/x"
+        assert self.attempt(internet, url, [address]) == "connected"
+        assert internet.connections == [(address, 443)]
+
+    @pytest.mark.parametrize(
+        "url,answers",
+        [
+            ("http://huggingface.co/x", [FAKE]),
+            ("https://files.example/x", [FAKE]),
+            ("https://nothuggingface.co/x", [FAKE]),
+            ("https://huggingface.co.files.example/x", [FAKE]),
+            ("https://huggingface.co/x", ["10.0.0.1"]),
+            ("https://huggingface.co/x", ["127.0.0.1"]),
+            ("https://huggingface.co/x", ["198.20.0.1", "169.254.169.254"]),
+            ("https://huggingface.co/x", [FAKE, "192.168.1.1"]),
+            ("https://huggingface.co/x", [f"::ffff:{FAKE}"]),
+        ],
+    )
+    def test_everything_else_stays_refused(self, internet, url, answers):
+        assert self.attempt(internet, url, answers) == "refused"
+        assert internet.connections == []
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -293,6 +336,32 @@ class TestRealRequests:
             )
         assert internet.connections == [(PUBLIC, 443)]
 
+    @pytest.mark.parametrize(
+        "target,allowed",
+        [
+            ("https://cdn-lfs.hf.co/x.bin", True),
+            ("http://cdn-lfs.hf.co/x.bin", False),
+            ("https://files.example/x.bin", False),
+        ],
+    )
+    def test_placeholder_addresses_after_a_redirect(
+        self, internet, site, tmp_path, monkeypatch, target, allowed
+    ):
+        monkeypatch.setattr(net, "_tls_context", lambda: PlainTLS())
+        for name in ("huggingface.co", "cdn-lfs.hf.co", "files.example"):
+            internet.names[name] = ["198.18.0.7"]
+        path = "/a/b/resolve/main/m.bin"
+        site.pages[("huggingface.co", path)] = redirect(target)
+        site.pages[("cdn-lfs.hf.co", "/x.bin")] = (200, {}, b"model")
+        downloader = HuggingFaceDownloader(models_root=str(tmp_path))
+        url = f"https://huggingface.co{path}"
+        if allowed:
+            assert os.path.isfile(downloader.download(url, str(tmp_path)))
+            return
+        with pytest.raises(ValueError, match="public internet"):
+            downloader.download(url, str(tmp_path))
+        assert len(internet.connections) == 1
+
 
 class PlainTLS:
     def wrap_socket(self, raw, server_hostname=None):
@@ -339,6 +408,23 @@ class TestProxy:
         with pytest.raises(ValueError, match="public internet"):
             CustomDownloader(models_root=str(tmp_path)).download(url, str(tmp_path))
         assert internet.connections == []
+
+    @pytest.mark.parametrize(
+        "url,asked",
+        [
+            ("https://huggingface.co/x.bin", True),
+            ("http://huggingface.co/x.bin", False),
+            ("https://files.example/x.bin", False),
+        ],
+    )
+    def test_placeholder_addresses_behind_it(self, internet, proxy, url, asked):
+        internet.names[url.split("/")[2]] = ["198.18.0.7"]
+        # The stand-in proxy has no CONNECT, so a request that reaches it fails there.
+        with pytest.raises((OSError, net.AddressNotPublicError)) as caught:
+            net.build_opener().open(url)
+        refused = isinstance(caught.value, net.AddressNotPublicError)
+        assert refused is not asked
+        assert bool(internet.connections) is asked
 
     def test_a_redirect_is_checked_behind_it(self, internet, proxy, tmp_path):
         page = ("files.example", "http://files.example/m.bin")
