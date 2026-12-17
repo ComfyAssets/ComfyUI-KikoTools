@@ -107,6 +107,59 @@ def test_a_bordered_search_crops_from_the_bordered_image():
     assert crop[60, 56].min() == 255
 
 
+class TwoFaces:
+    """A large face and a smaller, more certain one, once the image is wide enough."""
+
+    POINTS = np.float32([[0.3, 0.4], [0.7, 0.4], [0.5, 0.6], [0.35, 0.8], [0.65, 0.8]])
+
+    def __init__(self, min_width=0):
+        self.min_width = min_width
+
+    def detect(self, image):
+        from kikotools.tools.likeness_score.detector import Face
+
+        if image.shape[1] < self.min_width:
+            return []
+        corner = np.array([image.shape[1] // 2, image.shape[0] // 2])
+        return [
+            Face(np.array([*start, *(start + size)]), start + size * self.POINTS, score)
+            for start, size, score in ((corner + 10, 40, 0.9), (corner - 90, 80, 0.6))
+        ]
+
+
+def two_faces():
+    """A 200x200 picture with TwoFaces' large face in gray and the small in white."""
+    image = torch.zeros(200, 200, 3)
+    image[10:90, 10:90] = 0.4
+    image[110:150, 110:150] = 1.0
+    return image
+
+
+# The border is 25% on each side: 200 pixels become 300, around the same centre.
+@pytest.mark.parametrize("min_width", [0, 300])
+def test_every_face_of_an_image_is_cropped(min_width):
+    pytest.importorskip("cv2")
+
+    crops = logic.every_face_crops([two_faces()], TwoFaces(min_width))
+
+    assert [[crop[60, 56].tolist() for crop in faces] for faces in crops] == [
+        [[255, 255, 255], [102, 102, 102]]
+    ]
+
+
+def test_an_image_without_a_face_has_no_crops(detector):
+    assert logic.every_face_crops([torch.zeros(64, 64, 3)], detector) == [[]]
+
+
+@pytest.mark.parametrize("min_width", [0, 300])
+def test_the_single_crop_is_the_largest_face(min_width):
+    pytest.importorskip("cv2")
+
+    (crop,) = logic.face_crops([two_faces()], TwoFaces(min_width))
+
+    assert crop[60, 56].tolist() == [102, 102, 102]
+
+
 def test_the_run_can_be_cancelled_between_images(detector, monkeypatch):
     checks = []
 
@@ -128,12 +181,20 @@ def test_the_run_can_be_cancelled_between_images(detector, monkeypatch):
 
 def test_score_is_the_mean_similarity_to_the_references():
     references = [np.array([1.0, 0.0]), np.array([0.6, 0.8])]
-    faces = [np.array([1.0, 0.0]), None, np.array([0.0, 1.0])]
+    faces = [[np.array([1.0, 0.0])], [], [np.array([0.0, 1.0])]]
 
     scores = logic.similarity_scores(references, faces)
 
     assert scores == pytest.approx([0.8, -1.0, 0.4])
     assert all(type(score) is float for score in scores)
+
+
+def test_the_face_with_the_highest_mean_similarity_counts():
+    references = [np.array([1.0, 0.0]), np.array([0.0, 1.0])]
+    # The first is nearest to a single reference, the second to both together.
+    faces = [np.array([1.0, 0.0]), np.array([0.8, 0.6]), np.array([-1.0, 0.0])]
+
+    assert logic.similarity_scores(references, [faces]) == pytest.approx([0.7])
 
 
 @pytest.fixture
@@ -162,6 +223,55 @@ def test_each_reference_is_embedded_once(fake_models):
 
     assert scores == pytest.approx([1.0, -1.0, -1.0])
     assert fake_models == [("network", "ada")] + [("embed", "net")] * 4
+
+
+@pytest.fixture
+def several_faces(fake_models, monkeypatch):
+    """An image is a list of faces, largest first; a reference is its largest face."""
+    monkeypatch.setattr(
+        logic, "face_crops", lambda images, detector: [faces[0] for faces in images]
+    )
+    monkeypatch.setattr(
+        logic, "every_face_crops", lambda images, detector: list(images)
+    )
+    return fake_models
+
+
+def test_the_largest_face_is_scored_by_default(several_faces):
+    scores = logic.score_images([[0.0]], [[np.pi, 0.0]], "det", "ada")
+
+    assert scores == pytest.approx([-1.0])
+    assert several_faces == [("network", "ada")] + [("embed", "net")] * 2
+
+
+def test_best_match_scores_every_face_with_one_network_load(several_faces):
+    half = np.pi / 2
+
+    scores = logic.score_images(
+        [[0.0, np.pi]], [[half, 0.0, np.pi], [], [half]], "det", "ada", best_match=True
+    )
+
+    # The reference's second face would have made the first image's score 0.
+    assert scores == pytest.approx([1.0, -1.0, 0.0])
+    assert several_faces == [("network", "ada")] + [("embed", "net")] * 5
+
+
+def test_best_match_can_be_cancelled_between_the_faces_of_an_image(
+    several_faces, monkeypatch
+):
+    checks = []
+
+    def cancel_at_the_third():
+        checks.append(1)
+        if len(checks) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(logic, "check_interrupt", cancel_at_the_third)
+
+    with pytest.raises(KeyboardInterrupt):
+        logic.score_images([[0.0]], [[0.0, 0.1, 0.2]], "det", "ada", best_match=True)
+
+    assert several_faces.count(("embed", "net")) == 2
 
 
 def test_a_reference_without_a_face_is_named(fake_models):
@@ -318,6 +428,18 @@ def test_report_says_that_few_style_pictures_read_low(count, warns):
     )
 
     assert ("the style score reads low" in report) is warns
+
+
+def test_report_says_that_the_best_match_was_scored():
+    report = logic.build_report(["only"], [0.5], reference_count=1, best_match=True)
+
+    assert report == (
+        "Likeness score: 1 image against 1 reference photo\n"
+        "Face: best match, the face in each image most like the references\n"
+        "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
+        "\n"
+        "1.  50%  match       only\n"
+    )
 
 
 def test_report_for_one_image_and_one_reference():

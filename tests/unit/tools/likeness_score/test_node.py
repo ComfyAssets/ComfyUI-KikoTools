@@ -15,8 +15,9 @@ def scored(monkeypatch):
     """Replace models and scoring; records what the node asked for."""
     calls = {}
 
-    def score_images(reference, images, detector_path, adaface_path):
+    def score_images(reference, images, detector_path, adaface_path, best_match):
         calls["score"] = (len(reference), len(images), detector_path, adaface_path)
+        calls["best_match"] = best_match
         return calls["scores"]
 
     def score_style(style_reference, images, dinov2_path):
@@ -52,8 +53,11 @@ def test_inputs_and_outputs():
     assert inputs["required"]["annotate"][0] == "BOOLEAN"
     assert inputs["required"]["annotate"][1]["default"] is True
     assert inputs["optional"]["labels"][0] == "STRING"
-    assert list(inputs["optional"]) == ["labels", "style_reference"]
+    # A new widget goes last, so the values in saved workflows keep their places.
+    assert list(inputs["optional"]) == ["labels", "style_reference", "face"]
     assert inputs["optional"]["style_reference"][0] == "IMAGE"
+    assert inputs["optional"]["face"][0] == ["largest", "best match"]
+    assert inputs["optional"]["face"][1]["default"] == "largest"
     assert KikoLikenessScoreNode.RETURN_TYPES == (
         "IMAGE",
         "FLOAT",
@@ -155,6 +159,29 @@ def test_a_batch_of_one_without_annotation_is_returned_unchanged(scored):
     assert scores == [0.5]
     assert "image 0" in report
     assert best == 0
+
+
+@pytest.mark.parametrize(
+    "choice, best_match",
+    [({}, False), ({"face": "largest"}, False), ({"face": "best match"}, True)],
+)
+def test_the_face_choice_reaches_the_scores_and_the_report(scored, choice, best_match):
+    scored["scores"] = [0.5]
+    images = torch.rand(1, 64, 64, 3)
+
+    _, _, report, _, _ = KikoLikenessScoreNode().score(images, images, True, **choice)
+
+    assert scored["best_match"] is best_match
+    assert ("best match" in report) is best_match
+
+
+def test_an_unknown_face_choice_stops_before_any_model_is_fetched(scored):
+    images = torch.rand(1, 8, 8, 3)
+
+    with pytest.raises(ValueError, match="'smallest'.*'largest', 'best match'"):
+        KikoLikenessScoreNode().score(images, images, True, face="smallest")
+
+    assert "models" not in scored
 
 
 def test_no_face_anywhere(scored):

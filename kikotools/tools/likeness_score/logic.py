@@ -2,8 +2,9 @@
 
 The score, the verdict limits and the percentages are Fizgig's (Apache-2.0, see
 THIRD_PARTY_NOTICES.md): the mean cosine similarity of an image's largest face to
-the reference photos, with the cut-offs measured for AdaFace. The optional style
-scores come from style.py; here they are only shown.
+the reference photos, with the cut-offs measured for AdaFace. Scoring the face that
+matches best instead is this node's own option. The optional style scores come from
+style.py; here they are only shown.
 """
 
 import math
@@ -15,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .adaface import embed_face, load_network
 from .align import norm_crop
-from .detector import FaceDetector, find_faces, largest_face, open_session
+from .detector import Face, FaceDetector, find_faces, largest_face, open_session
 from .runtime import check_interrupt, on_comfy_device
 
 MATCH = 0.42
@@ -25,6 +26,7 @@ STYLE_CLOSE = 0.70
 STYLE_FAIR = 0.40
 NO_STYLE = -1.0
 ENOUGH_STYLE_PICTURES = 32  # fewer read clearly lower than a whole training set
+BEST_MATCH_HEADER = "Face: best match, the face in each image most like the references"
 
 STRIP_COLORS = {
     "match": (24, 128, 56),
@@ -62,25 +64,43 @@ def face_crops(
     for image in images:
         check_interrupt()
         faces, searched = find_faces(detector, to_bgr(image))
-        if not faces:
-            crops.append(None)
-            continue
-        crop = norm_crop(searched, largest_face(faces).landmarks)
-        crops.append(crop[..., ::-1])
+        crops.append(_rgb_crop(searched, largest_face(faces)) if faces else None)
     return crops
 
 
+def every_face_crops(
+    images: Iterable[torch.Tensor], detector: Any
+) -> List[List[np.ndarray]]:
+    """The aligned RGB crops of all faces in each image, the most certain first."""
+    crops: List[List[np.ndarray]] = []
+    for image in images:
+        check_interrupt()
+        faces, searched = find_faces(detector, to_bgr(image))
+        crops.append([_rgb_crop(searched, face) for face in faces])
+    return crops
+
+
+def _rgb_crop(searched: np.ndarray, face: Face) -> np.ndarray:
+    return norm_crop(searched, face.landmarks)[..., ::-1]
+
+
 def similarity_scores(
-    references: Sequence[np.ndarray], faces: Iterable[Optional[np.ndarray]]
+    references: Sequence[np.ndarray], faces: Iterable[Sequence[np.ndarray]]
 ) -> List[float]:
-    """Mean cosine similarity of each unit embedding to the references' ones."""
+    """The score of each image, given the unit embeddings of its faces.
+
+    A face scores its mean cosine similarity to the references. The image gets the
+    highest score of its faces, or NO_FACE when it has none.
+    """
     return [
-        (
-            NO_FACE
-            if face is None
-            else float(np.mean([float(face @ reference) for reference in references]))
+        max(
+            (
+                float(np.mean([float(face @ reference) for reference in references]))
+                for face in image_faces
+            ),
+            default=NO_FACE,
         )
-        for face in faces
+        for image_faces in faces
     ]
 
 
@@ -89,8 +109,13 @@ def score_images(
     images: Iterable[torch.Tensor],
     detector_path: str,
     adaface_path: str,
+    best_match: bool = False,
 ) -> List[float]:
-    """One score per image; NO_FACE where no face was found."""
+    """One score per image; NO_FACE where no face was found.
+
+    The score is the largest face's, or with best_match the highest of all faces. A
+    reference photo always counts with its largest face.
+    """
     detector = FaceDetector(open_session(detector_path))
     reference_crops = face_crops(reference, detector)
     missing = [i for i, crop in enumerate(reference_crops) if crop is None]
@@ -101,17 +126,21 @@ def score_images(
             f"{', '.join(map(str, missing))} (index 0 is the first). Every "
             "reference photo must show the person's face."
         )
-    image_crops = face_crops(images, detector)
+    if best_match:
+        image_crops = every_face_crops(images, detector)
+    else:
+        largest = face_crops(images, detector)
+        image_crops = [[] if crop is None else [crop] for crop in largest]
 
     net = load_network(adaface_path)
     with on_comfy_device(net) as device:
 
-        def embed(crop: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        def embed(crop: np.ndarray) -> np.ndarray:
             check_interrupt()
-            return None if crop is None else embed_face(net, crop, device)
+            return embed_face(net, crop, device)
 
-        references = [embed(crop) for crop in reference_crops]
-        faces = [embed(crop) for crop in image_crops]
+        references = [embed(crop) for crop in reference_crops if crop is not None]
+        faces = [[embed(crop) for crop in crops] for crops in image_crops]
     return similarity_scores(references, faces)
 
 
@@ -183,11 +212,13 @@ def build_report(
     reference_count: int,
     style: Optional[Sequence[float]] = None,
     style_count: int = 0,
+    best_match: bool = False,
 ) -> str:
     """The images ranked by likeness, the ones without a face last."""
     lines = [
         f"Likeness score: {_count(len(scores), 'image')} against "
         f"{_count(reference_count, 'reference photo')}",
+        *([BEST_MATCH_HEADER] if best_match else []),
         f"Thresholds: match {percentage(MATCH)} or more, borderline "
         f"{percentage(BORDERLINE)} or more, drift below",
         *([] if style is None else _style_header(style_count)),

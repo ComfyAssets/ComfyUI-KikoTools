@@ -19,6 +19,9 @@ from .style import score_style
 
 LIKENESS_PACKAGES = ("cv2", "onnxruntime")
 STYLE_PACKAGES = ("transformers",)
+LARGEST = "largest"
+BEST_MATCH = "best match"
+FACE_CHOICES = (LARGEST, BEST_MATCH)
 
 
 def require_images(**batches: torch.Tensor) -> None:
@@ -36,6 +39,13 @@ def require_picked(**batches: torch.Tensor) -> None:
                 f"'{name}' is a 1x1 image, which is what the Local Image Loader "
                 "gives when nothing is picked. Pick images in the loader."
             )
+
+
+def require_face_choice(face: str) -> None:
+    """Refuse a value that is not in the dropdown."""
+    if face not in FACE_CHOICES:
+        choices = ", ".join(map(repr, FACE_CHOICES))
+        raise ValueError(f"'face' is {face!r}. It must be one of {choices}.")
 
 
 class KikoLikenessScoreNode(ComfyAssetsBaseNode):
@@ -95,6 +105,22 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         )
                     },
                 ),
+                # Last, so the widget values in saved workflows keep their places.
+                "face": (
+                    list(FACE_CHOICES),
+                    {
+                        "default": LARGEST,
+                        "tooltip": (
+                            "Which face of an image is scored. largest: the biggest "
+                            "one, as Fizgig does. best match: the one most like the "
+                            "references; use it for pictures with several people. "
+                            "It gives the same or a higher score than largest, and "
+                            "can flatter an image where a stranger happens to look "
+                            "more like the person. It is not Fizgig's number, so do "
+                            "not compare the two."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -129,7 +155,10 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         annotate: bool,
         labels: Optional[str] = None,
         style_reference: Optional[torch.Tensor] = None,
+        face: str = LARGEST,
     ) -> Tuple[torch.Tensor, List[float], str, int, List[float]]:
+        require_face_choice(face)
+        best_match = face == BEST_MATCH
         picked = {"reference": reference}
         packages, models = list(LIKENESS_PACKAGES), [DETECTOR, ADAFACE]
         if style_reference is not None:
@@ -143,13 +172,15 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             require(module)
         detector, adaface, *dinov2 = [ensure_model(model) for model in models]
 
-        scores = score_images(reference, images, detector, adaface)
+        scores = score_images(reference, images, detector, adaface, best_match)
         style, style_count = None, 0
         if style_reference is not None:
             # After AdaFace has left the device, so the two are never there together.
             style = score_style(style_reference, images, dinov2[0])
             style_count = style_reference.shape[0]
-        report = build_report(names, scores, reference.shape[0], style, style_count)
+        report = build_report(
+            names, scores, reference.shape[0], style, style_count, best_match
+        )
         annotated = add_strips(images, scores, style) if annotate else images
         style_scores = [NO_STYLE] * len(scores) if style is None else style
         return annotated, scores, report, best_index(scores), style_scores
