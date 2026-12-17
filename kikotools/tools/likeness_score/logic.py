@@ -38,6 +38,7 @@ DARK_TEXT_ON = ("borderline",)
 STRIP_SHARE = 0.06  # of the image's shorter side
 MIN_STRIP_HEIGHT = 16
 TEXT_SHARE = 0.65  # of the strip's height
+MAX_TEXT_SHARE = 0.85  # of the height that an outline leaves free
 MIN_FONT_SIZE = 4
 
 GOLD = (218, 150, 20)  # more orange than the yellow of a borderline strip
@@ -289,11 +290,13 @@ def style_color(score: float) -> str:
     return "borderline" if score >= STYLE_FAIR else "drift"
 
 
-def _draw_label(text: str, kind: str, width: int, height: int) -> np.ndarray:
-    """The text centred on a bar in the verdict's color."""
+def _draw_label(
+    text: str, kind: str, width: int, height: int, text_size: int
+) -> np.ndarray:
+    """The text centred on a bar in the verdict's color, smaller if it has to be."""
     bar = Image.new("RGB", (width, height), STRIP_COLORS[kind])
     draw = ImageDraw.Draw(bar)
-    size = max(MIN_FONT_SIZE, int(height * TEXT_SHARE))
+    size = max(MIN_FONT_SIZE, min(text_size, int(height * MAX_TEXT_SHARE)))
     font = ImageFont.load_default(size=size)
     while size > MIN_FONT_SIZE and draw.textlength(text, font=font) > width * 0.9:
         size -= 1
@@ -304,17 +307,27 @@ def _draw_label(text: str, kind: str, width: int, height: int) -> np.ndarray:
 
 
 def _draw_strip(
-    score: float, style: Optional[float], width: int, height: int
+    score: float, style: Optional[float], width: int, height: int, frame: int = 0
 ) -> np.ndarray:
-    """The likeness, and the style beside it when there is one."""
-    if style is None:
-        return _draw_label(strip_text(score), verdict(score), width, height)
-    left = width // 2
-    halves = [
-        _draw_label(strip_text(score), verdict(score), left, height),
-        _draw_label(style_text(style), style_color(style), width - left, height),
-    ]
-    return np.concatenate(halves, axis=1)
+    """The likeness, and the style beside it when there is one.
+
+    No text goes where an outline of the width ``frame`` covers the strip: at its
+    sides and at the bottom.
+    """
+    text_size = int(height * TEXT_SHARE)
+    free_width, free_height = width - 2 * frame, height - frame
+    left = free_width if style is None else free_width // 2
+    strip = _draw_label(strip_text(score), verdict(score), left, free_height, text_size)
+    if style is not None:
+        right = _draw_label(
+            style_text(style),
+            style_color(style),
+            free_width - left,
+            free_height,
+            text_size,
+        )
+        strip = np.concatenate([strip, right], axis=1)
+    return np.pad(strip, ((0, frame), (frame, frame), (0, 0)), mode="edge")
 
 
 def _paint_border(area: torch.Tensor, thickness: int, color: Sequence[int]) -> None:
@@ -366,16 +379,15 @@ def add_strips(
     _, height, width, channels = images.shape
     strip_height = max(MIN_STRIP_HEIGHT, round(min(width, height) * STRIP_SHARE))
     looks = [None] * len(scores) if style is None else style
+    gold, edge = _outline_widths(min(width, height))
     drawn = np.stack(
         [
-            _draw_strip(score, look, width, strip_height)
-            for score, look in zip(scores, looks)
+            _draw_strip(
+                score, look, width, strip_height, gold + edge if i == best else 0
+            )
+            for i, (score, look) in enumerate(zip(scores, looks))
         ]
     )
-    gold, edge = _outline_widths(min(width, height))
-    if best >= 0:
-        # Center the text in what the outline leaves, or it cuts off the "y" of style.
-        drawn[best] = np.roll(drawn[best], -math.ceil((gold + edge) / 2), axis=0)
     strips = torch.ones(
         (len(scores), strip_height, width, channels),
         dtype=images.dtype,

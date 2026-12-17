@@ -757,6 +757,24 @@ def test_the_outline_does_not_touch_the_strip_text(height, width, style):
     assert torch.equal(text_pixels(inside), text_pixels(strip))  # no pixel is lost
 
 
+@pytest.mark.parametrize("style", [None, [0.5]])
+@pytest.mark.parametrize("size", [(87, 85), (71, 71), (128, 128), (1024, 1024)])
+def test_no_strip_text_lies_under_the_outline(size, style, monkeypatch):
+    frames = []
+    monkeypatch.setattr(
+        logic, "_draw_outline", lambda tile, gold, edge: frames.append(gold + edge)
+    )
+
+    tiles = logic.add_strips(torch.zeros(1, *size, 3), [0.4], style, best=0)
+
+    (frame,) = frames
+    strip = tiles[0, size[0] :]  # yellow in both halves
+    covered = torch.ones(strip.shape[:2], dtype=torch.bool)
+    covered[:-frame, frame:-frame] = False
+    assert (strip[covered] == strip[-1, 0]).all()
+    assert not (strip[~covered] == strip[-1, 0]).all()
+
+
 def test_the_gold_is_not_the_yellow_of_a_borderline_strip():
     red, green, blue = logic.GOLD
 
