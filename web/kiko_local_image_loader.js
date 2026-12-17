@@ -1,7 +1,7 @@
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
 import { createScope } from "./ui/core.js";
-import { createImageBrowser } from "./views/image-browser.js";
+import { createImageBrowser, showAllowedFolders } from "./views/image-browser.js";
 
 // Escape a value for safe interpolation into HTML text or attribute contexts
 function escapeHtml(value) {
@@ -30,7 +30,7 @@ async function describeHttpError(response) {
         // Non-JSON body; fall back to the status code
     }
     if (response.status === 403) {
-        return detail || 'Access denied: path is outside the allowed folders';
+        return detail || 'This path is outside the allowed folders';
     }
     if (response.status === 400) {
         return detail || 'Invalid path or request';
@@ -79,8 +79,6 @@ app.registerExtension({
                 const container = galleryContainer.querySelector('.kiko-container-wrapper');
                 const pathInput = container.querySelector('.kiko-path-input');
                 const pathPresets = container.querySelector('.kiko-path-presets');
-                const savePathBtn = container.querySelector('.kiko-save-path');
-                const deletePathBtn = container.querySelector('.kiko-delete-path');
                 const browseBtn = container.querySelector('.kiko-browse');
                 const upFolderBtn = container.querySelector('.kiko-up-folder');
                 const hideDotFolders = container.querySelector('.kiko-hide-dot-folders');
@@ -280,98 +278,19 @@ app.registerExtension({
                     }
                 });
 
-                // Load saved paths
-                async function loadSavedPaths() {
+                // Fill the folder menu. The folders come from a settings file on the server
+                async function loadAllowedFolders() {
                     try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
+                        const response = await fetchApi('/kiko_local_image_loader/allowed_folders');
                         if (!response.ok) {
                             throw new Error(await describeHttpError(response));
                         }
                         const data = await response.json();
-                        if (scope.signal.aborted) return;
-
-                        pathPresets.innerHTML = '<option value="">-- Saved Paths --</option>';
-                        data.saved_paths?.forEach(path => {
-                            const option = document.createElement('option');
-                            option.value = path;
-                            option.textContent = path.split('/').pop() || path;
-                            option.title = path;
-                            pathPresets.appendChild(option);
-                        });
+                        if (!scope.signal.aborted) showAllowedFolders(container, data);
                     } catch (error) {
-                        if (!scope.signal.aborted) console.error('Error loading saved paths:', error);
+                        if (!scope.signal.aborted) console.error('Error loading the allowed folders:', error);
                     }
                 }
-
-                // Add a directory to the saved paths (the backend only serves
-                // media inside saved paths + ComfyUI input/output).
-                // Returns true on success.
-                async function addSavedPath(directory) {
-                    try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
-                        if (!response.ok) {
-                            throw new Error(await describeHttpError(response));
-                        }
-                        const data = await response.json();
-                        const savedPaths = data.saved_paths || [];
-
-                        if (!savedPaths.includes(directory)) {
-                            const saveResponse = await fetchApi('/kiko_local_image_loader/save_paths', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ paths: [...savedPaths, directory] })
-                            });
-                            if (!saveResponse.ok) {
-                                throw new Error(await describeHttpError(saveResponse));
-                            }
-                            await loadSavedPaths();
-                        }
-                        return true;
-                    } catch (error) {
-                        if (scope.signal.aborted) return false;
-                        console.error('Error saving path:', error);
-                        showStatus(`Error saving path: ${error.message}`);
-                        return false;
-                    }
-                }
-
-                // Save current path
-                savePathBtn.onclick = async () => {
-                    if (!currentDirectory) return;
-                    await addSavedPath(currentDirectory);
-                };
-
-                // Delete selected saved path
-                deletePathBtn.onclick = async () => {
-                    const selectedPath = pathPresets.value;
-                    if (!selectedPath) return;
-
-                    try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
-                        if (!response.ok) {
-                            throw new Error(await describeHttpError(response));
-                        }
-                        const data = await response.json();
-                        const savedPaths = data.saved_paths || [];
-
-                        const updatedPaths = savedPaths.filter(p => p !== selectedPath);
-                        if (updatedPaths.length !== savedPaths.length) {
-                            const saveResponse = await fetchApi('/kiko_local_image_loader/save_paths', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ paths: updatedPaths })
-                            });
-                            if (!saveResponse.ok) {
-                                throw new Error(await describeHttpError(saveResponse));
-                            }
-                            await loadSavedPaths();
-                        }
-                    } catch (error) {
-                        if (scope.signal.aborted) return;
-                        console.error('Error deleting path:', error);
-                        showStatus(`Error deleting path: ${error.message}`);
-                    }
-                };
 
                 // Navigate to parent directory
                 upFolderBtn.onclick = () => {
@@ -379,30 +298,6 @@ app.registerExtension({
                         loadImages(parentDirectory);
                     }
                 };
-
-                // Called when the user browses to a folder that isn't a saved
-                // path yet (backend answered 403). statusMessage is visible.
-                // Adding a folder is an explicit click (never automatic), and the
-                // full path is shown so the user sees exactly what they expose.
-                // The server rejects "/" and the home folder itself.
-                function handleFolderNotAllowed(directory, page) {
-                    statusMessage.textContent = 'This folder is not in your saved paths: ';
-                    const pathLabel = document.createElement('code');
-                    pathLabel.textContent = directory;
-                    const addBtn = document.createElement('button');
-                    addBtn.textContent = 'Add folder & open';
-                    addBtn.type = 'button';
-                    addBtn.className = 'ca-primary';
-                    statusMessage.dataset.state = 'error';
-                    addBtn.onclick = async () => {
-                        addBtn.disabled = true;
-                        // On failure addSavedPath shows the server's reason
-                        if (await addSavedPath(directory)) {
-                            loadImages(directory, page);
-                        }
-                    };
-                    statusMessage.append(pathLabel, addBtn);
-                }
 
                 // Load images from directory
                 async function loadImages(directory, page = 1) {
@@ -427,10 +322,6 @@ app.registerExtension({
                     try {
                         const response = await fetchApi(`/kiko_local_image_loader/images?${params}`);
                         if (scope.signal.aborted || version !== loadVersion) return;
-                        if (response.status === 403) {
-                            handleFolderNotAllowed(directory, page);
-                            return;
-                        }
                         if (!response.ok) {
                             const message = await describeHttpError(response);
                             if (version === loadVersion) showStatus(message);
@@ -790,7 +681,10 @@ app.registerExtension({
 
                 // Event handlers
                 browseBtn.onclick = () => loadImages(pathInput.value || currentDirectory);
-                refreshBtn.onclick = () => loadImages(currentDirectory, currentPage);
+                refreshBtn.onclick = () => {
+                    loadAllowedFolders();
+                    loadImages(currentDirectory, currentPage);
+                };
 
                 pathPresets.onchange = () => {
                     if (pathPresets.value) {
@@ -803,15 +697,15 @@ app.registerExtension({
                 sortOrder.onchange = () => loadImages(currentDirectory, 1);
 
                 // Load initial data
-                loadSavedPaths();
+                loadAllowedFolders();
 
                 // Try to load last path
                 fetchApi('/kiko_local_image_loader/get_last_path').then(async response => {
                     if (!response.ok) return;
                     const data = await response.json();
-                    if (data.last_path && loadVersion === 0 && !scope.signal.aborted) {
-                        loadImages(data.last_path);
-                    }
+                    if (loadVersion !== 0 || scope.signal.aborted) return;
+                    if (data.last_path) loadImages(data.last_path);
+                    else statusMessage.textContent = 'Pick an allowed folder from the menu above.';
                 }).catch(error => {
                     if (!scope.signal.aborted) console.error('Error loading last path:', error);
                 });

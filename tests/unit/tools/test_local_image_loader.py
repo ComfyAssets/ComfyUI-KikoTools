@@ -237,33 +237,27 @@ class TestLocalImageLoaderNode:
     @patch("kikotools.tools.local_image_loader.node.load_selections")
     @patch("kikotools.tools.local_image_loader.node.load_image_from_path")
     def test_load_media_with_image_selection(
-        self, mock_load_image, mock_load_selections
+        self, mock_load_image, mock_load_selections, comfy
     ):
         """Test loading media with image selection."""
         # Setup mocks
+        picked = comfy.input / "image.jpg"
+        picked.write_bytes(b"x")
         mock_load_selections.return_value = {
-            "test_id": {"image": {"path": "/path/to/image.jpg"}}
+            "test_id": {"image": {"path": str(picked)}}
         }
 
         test_tensor = torch.ones(1, 100, 100, 3)
         test_metadata = {"width": 100, "height": 100, "filename": "image.jpg"}
         mock_load_image.return_value = (test_tensor, test_metadata)
 
-        # Mock os.path.exists and the allowed roots
-        with (
-            patch("os.path.exists", return_value=True),
-            patch(
-                "kikotools.tools.local_image_loader.node.get_allowed_roots",
-                return_value=["/path/to"],
-            ),
-        ):
-            node = LocalImageLoaderNode()
-            image, info, folder, *_ = node.load_media("test_id")
+        node = LocalImageLoaderNode()
+        image, info, folder, *_ = node.load_media("test_id")
 
         # Check returns
         assert torch.equal(image, test_tensor)
         assert json.loads(info) == test_metadata
-        assert folder == os.path.realpath("/path/to")
+        assert folder == os.path.realpath(comfy.input)
 
     @patch("kikotools.tools.local_image_loader.node.load_selections")
     def test_load_media_ignores_video_audio_selection(self, mock_load_selections):
@@ -281,18 +275,15 @@ class TestLocalImageLoaderNode:
         assert info == ""
         assert folder == ""
 
-    def test_load_media_outputs_browsed_folder(self, tmp_path):
+    def test_load_media_outputs_browsed_folder(self, tmp_path, comfy):
         """The folder the gallery is showing is output even with no image picked."""
         (tmp_path / "dataset").mkdir()
+        comfy.allow(tmp_path)
         folder_path = str(tmp_path / "dataset")
         with (
             patch(
                 "kikotools.tools.local_image_loader.node.load_selections",
                 return_value={"test_id": {"folder": {"path": folder_path}}},
-            ),
-            patch(
-                "kikotools.tools.local_image_loader.node.get_allowed_roots",
-                return_value=[str(tmp_path)],
             ),
         ):
             image, info, folder, *_ = LocalImageLoaderNode().load_media("test_id")
@@ -300,10 +291,11 @@ class TestLocalImageLoaderNode:
         assert image.shape == (1, 1, 1, 4)
         assert folder == os.path.realpath(folder_path)
 
-    def test_load_media_browsed_folder_wins_over_image_folder(self, tmp_path):
+    def test_load_media_browsed_folder_wins_over_image_folder(self, tmp_path, comfy):
         """Browsing away after picking an image outputs the folder now shown."""
         for d in ("a", "b"):
             (tmp_path / d).mkdir()
+        comfy.allow(tmp_path)
         Image.new("RGB", (4, 4)).save(tmp_path / "a" / "x.png")
         selection = {
             "image": {"path": str(tmp_path / "a" / "x.png")},
@@ -314,34 +306,10 @@ class TestLocalImageLoaderNode:
                 "kikotools.tools.local_image_loader.node.load_selections",
                 return_value={"test_id": selection},
             ),
-            patch(
-                "kikotools.tools.local_image_loader.node.get_allowed_roots",
-                return_value=[str(tmp_path)],
-            ),
         ):
             _, _, folder, *_ = LocalImageLoaderNode().load_media("test_id")
 
         assert folder == os.path.realpath(tmp_path / "b")
-
-    def test_load_media_refuses_folder_outside_roots(self, tmp_path):
-        """A tampered selections.json cannot point the folder output elsewhere."""
-        (tmp_path / "root").mkdir()
-        (tmp_path / "elsewhere").mkdir()
-        with (
-            patch(
-                "kikotools.tools.local_image_loader.node.load_selections",
-                return_value={
-                    "test_id": {"folder": {"path": str(tmp_path / "elsewhere")}}
-                },
-            ),
-            patch(
-                "kikotools.tools.local_image_loader.node.get_allowed_roots",
-                return_value=[str(tmp_path / "root")],
-            ),
-        ):
-            _, _, folder, *_ = LocalImageLoaderNode().load_media("test_id")
-
-        assert folder == ""
 
     def test_is_changed(self):
         """Test IS_CHANGED method."""
@@ -358,15 +326,15 @@ class TestLocalImageLoaderNode:
 
 
 class TestLoadMediaRefs:
+    @pytest.fixture(autouse=True)
+    def allowed_root(self, tmp_path, comfy):
+        comfy.allow(tmp_path / "root")
+
     def _run(self, tmp_path, refs):
         with (
             patch(
                 "kikotools.tools.local_image_loader.node.load_selections",
                 return_value={"n": {"refs": {"paths": refs}}},
-            ),
-            patch(
-                "kikotools.tools.local_image_loader.node.get_allowed_roots",
-                return_value=[str(tmp_path / "root")],
             ),
         ):
             return LocalImageLoaderNode().load_media("n")
@@ -405,25 +373,22 @@ class TestLoadMediaRefs:
         assert all(r.untyped_storage().data_ptr() == storage for r in refs)
         assert torch.equal(torch.cat(refs), preview)
 
-    def test_missing_and_disallowed_skipped_keeping_order(self, tmp_path, caplog):
+    def test_missing_skipped_keeping_order(self, tmp_path, caplog):
         root = self._root(tmp_path)
         Image.new("RGB", (8, 8), "red").save(root / "a.png")
         Image.new("RGB", (8, 8), "blue").save(root / "c.png")
-        (tmp_path / "other.png").write_bytes(b"x")
-        Image.new("RGB", (8, 8)).save(tmp_path / "out.png")
         with caplog.at_level("WARNING"):
             _, _, _, refs, preview = self._run(
                 tmp_path,
                 [
                     str(root / "a.png"),
                     str(root / "gone.png"),
-                    str(tmp_path / "out.png"),
                     str(root / "c.png"),
                 ],
             )
         assert len(refs) == 2 and preview.shape[0] == 2
         assert refs[1][0, 0, 0, 2] > 0.9
-        assert "gone.png" in caplog.text and "out.png" in caplog.text
+        assert "gone.png" in caplog.text
 
     def test_corrupt_file_skipped(self, tmp_path):
         root = self._root(tmp_path)

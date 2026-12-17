@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import types
+from typing import Optional
 
 from aiohttp import web
 from PIL import Image
@@ -30,7 +31,7 @@ def create_app(root: Path) -> web.Application:
     folder_paths.base_path = str(root)
     folder_paths.models_dir = str(root / "models")
     folder_paths.folder_names_and_paths = {}
-    for kind in ("input", "output", "temp"):
+    for kind in ("input", "output", "temp", "user"):
         directory = root / kind
         directory.mkdir()
         setattr(folder_paths, f"get_{kind}_directory", lambda path=directory: str(path))
@@ -50,12 +51,14 @@ def create_app(root: Path) -> web.Application:
     loader.CONFIG_FILE = str(root / "config.json")
     loader.SELECTIONS_FILE = str(root / "selections.json")
 
-    def reset(extra_images: int = 0) -> None:
+    def reset(extra_images: int = 0, config: Optional[dict] = None) -> None:
         (root / "selections.json").unlink(missing_ok=True)
+        (root / "user/kikotools/allowed_folders.txt").unlink(missing_ok=True)
         for kind in ("input", "output"):
             shutil.rmtree(root / kind)
             (root / kind).mkdir()
-        loader.save_config({"saved_paths": [], "last_path": str(root / "input")})
+        loader.save_config(config or {"last_path": str(root / "input")})
+        loader.prepare_allowed_folders()
         for path, color in [
             ("input/cat & dog.png", "red"),
             ("input/sub/forest.png", "green"),
@@ -82,7 +85,20 @@ def create_app(root: Path) -> web.Application:
             or not 0 <= extra_images <= 60
         ):
             raise web.HTTPBadRequest()
-        await asyncio.to_thread(reset, extra_images)
+        config = None
+        if data.get("old_config"):  # as 1.12.0 left it, with a folder it had saved
+            outside = str(root / "outside")
+            config = {"saved_paths": [outside], "last_path": outside}
+        await asyncio.to_thread(reset, extra_images, config)
+        return web.json_response({"success": True})
+
+    @routes.post("/__test__/allow")
+    async def allow_route(request: web.Request) -> web.Response:
+        """What the person who runs ComfyUI does by hand: remove the #."""
+        path = root / "user/kikotools/allowed_folders.txt"
+        outside = str(root / "outside")
+        text = path.read_text(encoding="utf-8").replace(f"# {outside}", outside)
+        path.write_text(text, encoding="utf-8")
         return web.json_response({"success": True})
 
     @routes.get("/__test__/state")

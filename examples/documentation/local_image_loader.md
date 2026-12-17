@@ -21,7 +21,7 @@ The node has no inputs. Its hidden `unique_id` ties the gallery's choices to thi
 ## Usage
 
 1. Add **Local Image Loader** from 🫶 ComfyAssets → 💾 Images.
-2. Type or paste a folder path and press Enter or **Browse**. The path field suggests folders as you type.
+2. Pick a folder from the **Allowed folders** menu, or type a path and press Enter or **Browse**. The path field suggests folders inside the allowed ones as you type.
 3. Click an image to select it for the `image` and `info` outputs.
 4. To pass a whole folder on, browse to it and queue. The `folder` output has its path even when no image is selected, for nodes such as a dataset captioner.
 
@@ -33,17 +33,30 @@ The node has no inputs. Its hidden `unique_id` ties the gallery's choices to thi
 
 The first pick sets the size. The node scales each other pick to cover that size and crops the center, the same rule Create H3 RefMod uses. Pick a photo with the shape you want first.
 
-Refs are images only, up to 256. The workflow saves the picks, and a file that is missing or outside the allowed folders when you queue is skipped with a warning in the console.
+Refs are images only, up to 256. The workflow saves the picks, and a file that is missing when you queue is skipped with a warning in the console.
 
 ### Gallery controls
 
-- **Saved paths**: **☆ Save path** adds the current folder to the list, and **×** removes the selected one.
-- **↑** opens the parent folder, and **↻** reloads the current one.
+- **Allowed folders**: opens one of the folders the node may read. To add a folder, see below.
+- **↑** opens the parent folder, and **↻** reloads the current one and the menu.
 - **Sort** by name, date or size, and **Order** ascending or descending.
 - **Filter this page** hides files whose names don't match.
 - **Grid** or **List** layout, and a **Thumbnail size** slider from 128 to 384 px.
 - Page controls at the bottom split large folders.
 - Double-click a file to open it full size in a new browser tab.
+
+### Allow another folder
+
+The node reads ComfyUI's input and output folders, and the folders listed in `ComfyUI/user/kikotools/allowed_folders.txt` on the computer that runs ComfyUI. Write one folder per line, as a full path, then click **↻**:
+
+```text
+/home/me/datasets
+D:\My Pictures\training
+```
+
+A whole drive, your home folder itself, network shares and mapped network drives are not accepted; the console says why a line is not used. Anyone who can open your ComfyUI can see the media in these folders.
+
+**After an update from 1.12.0 or older:** folders you saved in the node are at the end of that file, each with a `#` in front. Delete the `#` of the ones you want to use again. The panel shows how many are left.
 
 ## Supported files
 
@@ -71,9 +84,11 @@ Local Image Loader [refs]         → Create H3 RefMod [refs_bundle] → Save H3
 
 ## Troubleshooting
 
-**The folder does not load.** Check that the path exists and ComfyUI can read it. The node serves files only from ComfyUI's input and output folders and your saved paths. Save the folder with **☆ Save path** to allow it. A drive root, your home folder and the folders above it can't be saved; save a folder inside your home folder instead.
+**The folder does not load.** Check that the path exists and ComfyUI can read it. If the panel says that the folder is not allowed, add it to `allowed_folders.txt` (see above). A link inside an allowed folder is listed only when the place it leads to is allowed too.
 
-**A ref is missing from `refs`.** The file was moved, deleted or is outside the allowed folders. The console names the skipped file.
+**The run stops with "not in an allowed folder".** The workflow uses a picked image or folder that is not allowed on this computer. Allow its folder, or pick another one.
+
+**A ref is missing from `refs`.** The file was moved or deleted. The console names the skipped file.
 
 **Thumbnails are slow in a large folder.** Sort by date to find recent files, or split the folder into subfolders.
 

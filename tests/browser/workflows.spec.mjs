@@ -242,23 +242,39 @@ test('local image selection persists and the real node loads the selected PNG te
     expect((await state(request)).selections[String(id)].image.path).toBe(selectedPath);
 });
 
-test('gallery navigates folders and saves and removes paths through the actual routes', async ({ page, request }) => {
+test('gallery navigates folders and lists the allowed ones in its menu', async ({ page, request }) => {
     await openHost(page);
     await createNode(page, 'KikoLocalImageLoader');
     await page.locator('.kiko-folder-name').filter({ hasText: /^sub$/ }).click();
     await expect(page.getByAltText('forest.png', { exact: true })).toBeVisible();
-    await page.locator('.kiko-save-path').click();
-    await expect.poll(async () => (await state(request)).config.saved_paths).toHaveLength(1);
-    const saved = (await state(request)).config.saved_paths[0];
-    await page.reload();
-    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-    await createNode(page, 'KikoLocalImageLoader');
-    await expect(page.locator('.kiko-path-presets option')).toHaveCount(2);
-    await page.locator('.kiko-path-presets').selectOption(saved);
-    await page.locator('.kiko-delete-path').click();
-    await expect.poll(async () => (await state(request)).config.saved_paths).toEqual([]);
     await page.locator('.kiko-up-folder').click();
     await expect(page.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    const menu = page.getByRole('combobox', { name: 'Allowed folders' });
+    await expect(menu.locator('option')).toHaveText(['— Allowed folders —', 'input', 'output']);
+    await expect(page.locator('[data-folder-hint]')).toHaveText('Add folders in ComfyUI/user/kikotools/allowed_folders.txt');
+    await expect(page.locator('[data-folder-notice]')).toBeHidden();
+    await expect(page.locator('.kiko-save-path, .kiko-delete-path')).toHaveCount(0);
+    const info = await state(request);
+    await menu.selectOption(info.input.replace(/input$/, 'output'));
+    await expect(page.getByText('No items found')).toBeVisible();
+});
+
+test('a folder saved by an older version is read again once it is allowed', async ({ page, request }) => {
+    await expect(await request.post('/__test__/reset', { data: { old_config: true } })).toBeOK();
+    await openHost(page);
+    await createNode(page, 'KikoLocalImageLoader');
+    const { outside } = await state(request);
+    const notice = page.locator('[data-folder-notice]');
+    await expect(notice).toHaveText('1 folder saved by an older version is no longer read. That file says how to allow it again.');
+    await expect(page.locator('.kiko-status-message')).toHaveText('Pick an allowed folder from the menu above.');
+    await expect(page.locator('.kiko-path-presets option')).toHaveCount(3);
+    expect(await page.locator('.ca-image-browser').innerHTML()).not.toContain(outside);
+
+    await expect(await request.post('/__test__/allow')).toBeOK();
+    await page.locator('.kiko-refresh').click();
+    await expect(notice).toBeHidden();
+    await page.locator('.kiko-path-presets').selectOption(outside);
+    await expect(page.getByAltText('secret.png', { exact: true })).toBeVisible();
 });
 
 test('gallery rejects disallowed folders and retries after a network error', async ({ page, request }) => {
@@ -270,9 +286,11 @@ test('gallery rejects disallowed folders and retries after a network error', asy
     const denied = page.waitForResponse(response => response.url().includes('/images?'));
     await page.locator('.kiko-browse').click();
     expect((await denied).status()).toBe(403);
-    await expect(page.locator('.kiko-status-message')).toBeVisible();
-    const deniedSelection = await request.post('/kiko_local_image_loader/set_node_selection', { data: { node_id: id, path: `${info.outside}/secret.png`, type: 'image' } });
+    await expect(page.locator('.kiko-status-message')).toContainText('ComfyUI/user/kikotools/allowed_folders.txt');
+    const origin = new URL(page.url()).origin;
+    const deniedSelection = await request.post('/kiko_local_image_loader/set_node_selection', { headers: { origin }, data: { node_id: id, path: `${info.outside}/secret.png`, type: 'image' } });
     expect(deniedSelection.status()).toBe(403);
+    expect((await deniedSelection.json()).error).toContain('not allowed');
     // Only the folder the gallery still shows is stored, never the denied one.
     expect((await state(request)).selections).toEqual({ [String(id)]: { folder: { path: info.input }, refs: { paths: [] } } });
     await page.locator('.kiko-path-input').fill(info.input);

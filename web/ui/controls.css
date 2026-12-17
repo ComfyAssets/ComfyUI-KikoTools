@@ -66,6 +66,8 @@
 .ca-image-browser .ca-browser-header span { font-size: 10px; color: var(--ca-muted); }
 .ca-image-browser :where(.kiko-controls, .ca-sort, .ca-gallery-tools) { display: flex; align-items: center; gap: 7px; min-inline-size: 0; flex-shrink: 0; }
 .ca-image-browser .kiko-path-presets { flex: 1; inline-size: 60px; }
+.ca-image-browser .ca-folders { flex-shrink: 0; }
+.ca-image-browser .ca-folder-hint { margin: 4px 0 0; font-size: 11px; color: var(--ca-muted); overflow-wrap: anywhere; }
 .ca-image-browser .ca-path-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; margin-block-start: 4px; }
 .ca-image-browser .kiko-path-input-wrapper { position: relative; min-inline-size: 0; }
 .ca-image-browser .kiko-path-input { inline-size: 100%; }
@@ -99,8 +101,7 @@
 .ca-tools .ca-range output { min-inline-size: 44px; font-variant-numeric: tabular-nums; }
 .ca-image-browser .kiko-status-message { padding: 10px; color: var(--ca-muted); border: 1px solid var(--ca-line); border-radius: 5px; font-size: 12px; }
 .ca-image-browser .kiko-status-message[data-state="error"] { color: var(--ca-error-text); background: var(--ca-error-bg); border-color: var(--ca-error); }
-.ca-image-browser .kiko-status-message code { overflow-wrap: anywhere; }
-.ca-image-browser .kiko-status-message button { margin-block-start: 6px; }
+.ca-image-browser .kiko-status-message { overflow-wrap: anywhere; }
 .ca-image-browser .kiko-autocomplete-dropdown { display: none; position: absolute; inset-block-start: 100%; inset-inline: 0; max-block-size: 180px; overflow: auto; background: var(--ca-field); border: 1px solid var(--ca-border); border-radius: 5px; z-index: 10; }
 .ca-image-browser .kiko-autocomplete-dropdown.visible { display: block; }
 .ca-image-browser .kiko-autocomplete-item { display: flex; align-items: center; gap: 7px; padding: 7px; cursor: pointer; }

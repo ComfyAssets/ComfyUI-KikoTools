@@ -1,12 +1,13 @@
-"""Extra coverage for Local Image Loader logic (scan/search)."""
+"""Extra coverage for Local Image Loader logic (scan)."""
 
 import os
 from unittest.mock import patch
 
 import pytest
 
+from kikotools.base.allowed_folders import AllowedFolder
 from kikotools.tools.local_image_loader import logic
-from kikotools.tools.local_image_loader.logic import scan_directory, search_files
+from kikotools.tools.local_image_loader.logic import scan_directory
 
 
 @pytest.fixture
@@ -67,51 +68,18 @@ class TestScanDirectory:
             names = {i["name"] for i in scan_directory(str(files))}
         assert "cat.png" not in names and "dog.jpg" in names
 
-
-class TestSearchFiles:
-    def test_finds_nested_and_dirs(self, files):
-        names = [r["name"] for r in search_files(str(files), "cat")]
-        assert {"cat.png", "cat2.png", "catdir", "deep_cat.webp"} <= set(names)
-        assert "cat.txt" not in names and "cat.mp4" not in names
-
-    def test_media_flags(self, files):
-        names = [
-            r["name"]
-            for r in search_files(str(files), "cat", show_videos=True, show_audio=True)
-        ]
-        assert "cat.mp4" in names and "cat.mp3" in names
-
-    def test_blank_query_empty(self, files):
-        assert search_files(str(files), "   ") == []
-        assert search_files(str(files), "") == []
-
-    def test_not_a_directory(self, tmp_path):
-        with pytest.raises(NotADirectoryError):
-            search_files(str(tmp_path / "nope"), "x")
-
-    def test_max_results(self, files):
-        assert len(search_files(str(files), "cat", max_results=2)) == 2
-
-    def test_unreadable_directory_ignored(self, files):
-        real = os.listdir
-
-        def flaky(p):
-            if str(p).endswith("sub"):
-                raise PermissionError
-            return real(p)
-
-        with patch.object(os, "listdir", side_effect=flaky):
-            names = [r["name"] for r in search_files(str(files), "cat")]
-        assert "cat2.png" not in names
-
-    def test_stat_failure_skipped(self, files):
-        real = os.stat
-
-        def flaky(p, *a, **k):
-            if str(p).endswith("cat.png"):
-                raise PermissionError
-            return real(p, *a, **k)
-
-        with patch.object(os, "stat", side_effect=flaky):
-            names = [r["name"] for r in search_files(str(files), "cat")]
-        assert "cat.png" not in names and "cat2.png" in names
+    def test_link_out_of_the_allowed_folders_is_left_out(self, tmp_path):
+        inside, outside = tmp_path / "inside", tmp_path / "outside"
+        for folder in (inside, outside):
+            (folder / "set").mkdir(parents=True)
+        (outside / "o.png").write_bytes(b"1")
+        (inside / "a.png").write_bytes(b"1")
+        (inside / "alias.png").symlink_to(inside / "a.png")
+        (inside / "o.png").symlink_to(outside / "o.png")
+        (inside / "out").symlink_to(outside)
+        allowed = [AllowedFolder(str(inside), os.path.realpath(inside))]
+        names = [i["name"] for i in scan_directory(str(inside), folders=allowed)]
+        assert names == ["set", "a.png", "alias.png"]
+        allowed.append(AllowedFolder(str(outside), os.path.realpath(outside)))
+        names = [i["name"] for i in scan_directory(str(inside), folders=allowed)]
+        assert names == ["out", "set", "a.png", "alias.png", "o.png"]

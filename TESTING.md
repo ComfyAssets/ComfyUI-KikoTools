@@ -13,7 +13,7 @@ original implementation, then run the relevant suites after the fix.
 | Real ComfyUI | Pinned server/frontend, LiteGraph, native menus, DOM widgets, initial renderers, switching and workflow serialization | Disposable media routes; simulated execution/progress events; model/service boundaries |
 
 Browser workflows cover swaps, local image browsing/selection, pagination,
-sorting, hidden folders, directory autocomplete, saved paths,
+sorting, hidden folders, directory autocomplete, allowed folders,
 denied paths and network recovery, display output, seed persistence/cleanup, and
 workflow timing, autocomplete insertion, and saved-image previews. They run in Chromium, Firefox, WebKit, and touch Chromium.
 The harness binds to localhost and writes configuration, selections, and fixture
