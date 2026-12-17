@@ -11,6 +11,10 @@ from urllib.parse import urlsplit
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
 JSON_TYPE = "application/json"
+NOT_OUR_PAGE = (
+    "The request did not come from this ComfyUI's own page. If you use ComfyUI through "
+    "a reverse proxy, let it pass on the Host header or send X-Forwarded-Host."
+)
 
 Refusal = Tuple[int, str]
 
@@ -45,13 +49,16 @@ def _origin_parts(origin: str) -> Optional[Tuple[str, str, int]]:
     return parts.scheme, host.rstrip("."), port or default
 
 
-def is_same_origin_request(headers: Mapping[str, str], scheme: str = "http") -> bool:
+def is_same_origin_request(headers: Mapping[str, str]) -> bool:
     """Whether the page that sent the request came from this server.
 
-    Compares Origin with X-Forwarded-Host or Host, and with X-Forwarded-Proto or the
-    socket's scheme. An https page on an http socket passes when no proxy said
-    otherwise, because a proxy ended TLS before us. Sec-Fetch-Site must agree when it
-    is sent.
+    Compares the host and port in Origin with X-Forwarded-Host or Host.
+    Sec-Fetch-Site must agree when it is sent.
+
+    The scheme is left out on purpose. Behind two proxies the inner one reports http
+    for a page that the browser got over https. Nothing is lost against other pages:
+    they have another host or port. The http page of the same host is told apart by
+    Sec-Fetch-Site, which browsers send to every https address.
     """
     origin = _origin_parts(headers.get("Origin") or "")
     if origin is None:
@@ -62,14 +69,8 @@ def is_same_origin_request(headers: Mapping[str, str], scheme: str = "http") -> 
     host = _host_and_port(authority)
     if host is None:
         return False
-    origin_scheme, origin_host, origin_port = origin
-    proto = _first_value(headers, "X-Forwarded-Proto")
-    expected = {proto.lower()} if proto else {scheme, "https"}
-    same_host = (origin_host, origin_port) == (
-        host[0],
-        host[1] or DEFAULT_PORTS[origin_scheme],
-    )
-    return origin_scheme in expected and same_host
+    scheme, origin_host, origin_port = origin
+    return (origin_host, origin_port) == (host[0], host[1] or DEFAULT_PORTS[scheme])
 
 
 async def read_json_post(
@@ -78,8 +79,8 @@ async def read_json_post(
     """(body, None), or ({}, (status, message)) for a POST that is not accepted."""
     if request.content_type != JSON_TYPE:
         return {}, (415, "Send the request as application/json.")
-    if not is_same_origin_request(request.headers, request.scheme):
-        return {}, (403, "Send the request from this ComfyUI's own page.")
+    if not is_same_origin_request(request.headers):
+        return {}, (403, NOT_OUR_PAGE)
     try:
         data = await request.json()
     except ValueError:  # bad JSON or bad text encoding
