@@ -101,7 +101,7 @@ def _verify(path: str, model: ModelFile) -> None:
     actual = sha256_of_file(path)
     if actual != model.sha256:
         raise ValueError(
-            f"{path} is not the expected file: its SHA-256 is {actual}, not "
+            f"{FOLDER_NAME}/{model.name} is not the expected file: its SHA-256 is {actual}, not "
             f"{model.sha256}. Delete it to download the right one."
         )
     _verified.add(signature)
