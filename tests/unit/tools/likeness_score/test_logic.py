@@ -654,3 +654,111 @@ def test_strip_keeps_the_batch_dtype_and_an_opaque_alpha():
     assert strip.dtype == torch.float64
     assert strip.shape[0] == 2 and (strip[..., 3] == 1).all()  # strip_of: image kept
     assert not torch.equal(strip[0], strip[1])
+
+
+# --- the outline around the best image ---------------------------------------
+
+
+GOLD = torch.tensor(logic.GOLD) / 255
+
+
+def outlined(images, best=0, scores=None, style=None):
+    """The tiles without and with the outline."""
+    scores = scores or [0.5] * len(images)
+    plain = logic.add_strips(images, scores, style)
+    return plain, logic.add_strips(images, scores, style, best)
+
+
+def frame(height, width, thickness):
+    """True on the outer pixels of a tile."""
+    mask = torch.ones(height, width, dtype=torch.bool)
+    mask[thickness : height - thickness, thickness : width - thickness] = False
+    return mask
+
+
+def is_gold(tile):
+    return (tile[..., :3] - GOLD.to(tile)).abs().amax(dim=-1) < 1e-3
+
+
+@pytest.mark.parametrize(
+    "height, width, gold, line",
+    [(1024, 1024, 10, 2), (1536, 1024, 10, 2), (512, 768, 5, 1), (64, 64, 2, 1)],
+)
+def test_the_best_tile_gets_a_gold_outline_with_a_dark_inner_edge(
+    height, width, gold, line
+):
+    plain, tiles = outlined(torch.full((1, height, width, 3), 0.5))
+
+    assert tiles.shape == plain.shape
+    tall = tiles.shape[1]
+    gold_part = frame(tall, width, gold)
+    whole = frame(tall, width, gold + line)
+    assert torch.equal(is_gold(tiles[0]), gold_part)  # the strip is inside it too
+    assert tiles[0][whole & ~gold_part].max() < 0.2
+    picture = ~whole[:height]
+    assert torch.equal(tiles[0, :height][picture], plain[0, :height][picture])
+
+
+def test_only_the_best_tile_changes_and_the_input_never_does():
+    images = torch.rand(3, 96, 80, 3)
+    before = images.clone()
+
+    plain, tiles = outlined(images, best=1)
+
+    assert torch.equal(images, before)
+    assert torch.equal(tiles[[0, 2]], plain[[0, 2]])
+    assert not torch.equal(tiles[1], plain[1])
+
+
+def test_without_a_best_image_there_is_no_outline():
+    plain, tiles = outlined(torch.rand(2, 64, 64, 3), best=-1)
+
+    assert torch.equal(tiles, plain)
+
+
+def test_the_outline_is_opaque_and_the_other_pixels_keep_their_alpha():
+    images = torch.rand(1, 100, 100, 4, dtype=torch.float64) * 0.5
+
+    plain, tiles = outlined(images)
+
+    edge = frame(tiles.shape[1], 100, 3)
+    assert tiles.dtype == torch.float64
+    assert (tiles[0][edge][:, 3] == 1).all()
+    picture = ~edge[:100]
+    assert torch.equal(tiles[0, :100][picture], images[0][picture])
+    assert (tiles[0, 100:, :, 3] == 1).all()
+
+
+@pytest.mark.parametrize("height, width", [(1, 1), (2, 2), (3, 3), (4, 90), (90, 5)])
+def test_on_a_tiny_image_the_outline_does_not_meet_itself(height, width):
+    plain, tiles = outlined(torch.full((1, height, width, 3), 0.5))
+
+    middle = (tiles.shape[1] // 2, width // 2)
+    assert torch.equal(tiles[0][middle], plain[0][middle])
+    if width > 2:
+        assert is_gold(tiles[0])[0].all() and is_gold(tiles[0])[:, 0].all()
+
+
+@pytest.mark.parametrize("style", [None, [0.5]])
+@pytest.mark.parametrize("height, width", [(128, 128), (1024, 1024), (768, 1344)])
+def test_the_outline_does_not_touch_the_strip_text(height, width, style):
+    plain, tiles = outlined(torch.zeros(1, height, width, 3), 0, [0.4], style)
+    shorter = min(height, width)
+    covered = max(2, round(shorter * 0.01)) + max(1, round(shorter * 0.002))
+
+    strip = plain[0, height:]
+    inside = tiles[0, height:-covered, covered:-covered]
+
+    def text_pixels(area):  # both halves are yellow
+        different = (area - strip[0, 0]).abs().amax(dim=-1) > 0.01
+        return area[different]
+
+    assert len(text_pixels(strip)) > 0
+    assert torch.equal(text_pixels(inside), text_pixels(strip))  # no pixel is lost
+
+
+def test_the_gold_is_not_the_yellow_of_a_borderline_strip():
+    red, green, blue = logic.GOLD
+
+    assert red > green > blue
+    assert sum(abs(a - b) for a, b in zip(logic.GOLD, YELLOW)) >= 60

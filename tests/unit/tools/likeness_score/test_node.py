@@ -151,7 +151,7 @@ def test_scores_the_style_too(scored):
     assert "transformers" in scored["packages"]
     assert scores == [0.2, -1.0]
     assert style == [0.9758, 0.5]
-    assert torch.equal(out, logic.add_strips(images, scores, style))
+    assert torch.equal(out, logic.add_strips(images, scores, style, best=0))
     assert best == 0  # the style does not choose the best image
     assert "40 style pictures" in report
     assert "style  98%  a" in report
@@ -204,6 +204,24 @@ def test_best_from_keeps_the_images_before_it_from_being_the_best(scored):
     assert best == 2
     assert "image 2  (best)" in report
     assert "image 0  (left out of best)" in report
+
+
+@pytest.mark.parametrize(
+    "scores, best_from, best",
+    [([0.9, 0.4, 0.6], 0, 0), ([0.9, 0.4, 0.6], 1, 2), ([0.9, -1.0, -1.0], 1, -1)],
+)
+def test_the_outline_goes_around_the_best_image(scored, scores, best_from, best):
+    scored["scores"] = scores
+    images = torch.rand(3, 64, 64, 3)
+
+    out, _, _, index, _ = KikoLikenessScoreNode().score(
+        images, images, True, best_from=best_from
+    )
+
+    plain = logic.add_strips(images, scores)
+    changed = [i for i in range(3) if not torch.equal(out[i], plain[i])]
+    assert index == best
+    assert changed == ([] if best == -1 else [best])
 
 
 @pytest.mark.parametrize("best_from", [2, 7, -1])

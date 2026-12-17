@@ -91,7 +91,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                             "Add a strip with the score in percent below each "
                             "image: green for a match, yellow for borderline, red "
                             "for drift, gray for no face. The style score gets the "
-                            "right half of the strip."
+                            "right half of the strip. The best image also gets a "
+                            "gold outline, which covers a thin edge of it."
                         ),
                     },
                 ),
@@ -139,7 +140,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         "min": 0,
                         "tooltip": (
                             "The first image, counted from 0, that can be the best "
-                            "one. Images before it are still scored and reported. "
+                            "one, for best_index and the gold outline. Images "
+                            "before it are still scored and reported. "
                             "Set it to 1 when image 0 is a real photo, which would "
                             "win otherwise."
                         ),
@@ -152,7 +154,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
     RETURN_NAMES = ("images", "scores", "report", "best_index", "style_scores")
     OUTPUT_IS_LIST = (False, True, False, False, True)
     OUTPUT_TOOLTIPS = (
-        "The input images, each with its score strip when annotate is on",
+        "The input images; when annotate is on, each with its score strip and the best "
+        "one with a gold outline",
         "One likeness score per image, as a list: a cosine similarity, at most 1 and "
         "slightly below 0 for some strangers; -1 for an image without a face",
         "The images ranked by likeness, with the scores in percent and the best marked",
@@ -215,6 +218,6 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             best_match,
             best_from,
         )
-        annotated = add_strips(images, scores, style) if annotate else images
+        annotated = add_strips(images, scores, style, best) if annotate else images
         style_scores = [NO_STYLE] * len(scores) if style is None else style
         return annotated, scores, report, best, style_scores

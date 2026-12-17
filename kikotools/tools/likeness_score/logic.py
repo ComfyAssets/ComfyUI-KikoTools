@@ -8,7 +8,7 @@ style.py; here they are only shown.
 """
 
 import math
-from typing import Any, Iterable, List, Optional, Sequence
+from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -39,6 +39,13 @@ STRIP_SHARE = 0.06  # of the image's shorter side
 MIN_STRIP_HEIGHT = 16
 TEXT_SHARE = 0.65  # of the strip's height
 MIN_FONT_SIZE = 4
+
+GOLD = (218, 150, 20)  # more orange than the yellow of a borderline strip
+OUTLINE_INNER_EDGE = (20, 14, 0)
+OUTLINE_SHARE = 0.01  # of the image's shorter side
+MIN_OUTLINE_WIDTH = 2
+INNER_EDGE_SHARE = 0.002
+MIN_INNER_EDGE_WIDTH = 1
 
 
 def to_bgr(image: torch.Tensor) -> np.ndarray:
@@ -310,12 +317,52 @@ def _draw_strip(
     return np.concatenate(halves, axis=1)
 
 
+def _paint_border(area: torch.Tensor, thickness: int, color: Sequence[int]) -> None:
+    """Paint the outer pixels of an H x W x C area in place, opaque."""
+    if thickness == 0:
+        return
+    ink = torch.tensor(color).to(area) / 255
+    for side in (
+        area[:thickness],
+        area[-thickness:],
+        area[:, :thickness],
+        area[:, -thickness:],
+    ):
+        side[..., :3] = ink
+        side[..., 3:] = 1
+
+
+def _outline_widths(shorter_side: int) -> Tuple[int, int]:
+    """The widths of the gold and of its dark inner edge.
+
+    They leave at least one pixel in the middle, so on a tiny image the outline gets
+    thinner and then disappears.
+    """
+    room = (shorter_side - 1) // 2
+    gold = min(room, max(MIN_OUTLINE_WIDTH, round(shorter_side * OUTLINE_SHARE)))
+    edge = max(MIN_INNER_EDGE_WIDTH, round(shorter_side * INNER_EDGE_SHARE))
+    return gold, min(room - gold, edge)
+
+
+def _draw_outline(tile: torch.Tensor, gold: int, edge: int) -> None:
+    """Paint a gold outline with a dark inner edge on an H x W x C tile, in place."""
+    height, width = tile.shape[:2]
+    _paint_border(tile, gold, GOLD)
+    inside = tile[gold : height - gold, gold : width - gold]
+    _paint_border(inside, edge, OUTLINE_INNER_EDGE)
+
+
 def add_strips(
     images: torch.Tensor,
     scores: Sequence[float],
     style: Optional[Sequence[float]] = None,
+    best: int = -1,
 ) -> torch.Tensor:
-    """The batch with a score strip added below every image, so nothing is hidden."""
+    """A new batch with a score strip below every image.
+
+    The strips hide nothing. The outline around the tile of the best image, if there
+    is one, covers that tile's outer pixels.
+    """
     _, height, width, channels = images.shape
     strip_height = max(MIN_STRIP_HEIGHT, round(min(width, height) * STRIP_SHARE))
     looks = [None] * len(scores) if style is None else style
@@ -325,10 +372,17 @@ def add_strips(
             for score, look in zip(scores, looks)
         ]
     )
+    gold, edge = _outline_widths(min(width, height))
+    if best >= 0:
+        # Center the text in what the outline leaves, or it cuts off the "y" of style.
+        drawn[best] = np.roll(drawn[best], -math.ceil((gold + edge) / 2), axis=0)
     strips = torch.ones(
         (len(scores), strip_height, width, channels),
         dtype=images.dtype,
         device=images.device,
     )
     strips[..., :3] = torch.from_numpy(drawn).to(strips) / 255
-    return torch.cat([images, strips], dim=1)
+    tiles = torch.cat([images, strips], dim=1)
+    if best >= 0:
+        _draw_outline(tiles[best], gold, edge)
+    return tiles
