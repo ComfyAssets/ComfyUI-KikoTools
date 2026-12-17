@@ -6,7 +6,7 @@ import torch
 
 from kikotools.tools.likeness_score import logic
 
-from .fakes import FakeSession, bright_square
+from .fakes import FakeSession, bright_square, see_through
 
 GREEN, YELLOW, RED = (
     logic.STRIP_COLORS[name] for name in ("match", "borderline", "drift")
@@ -33,10 +33,19 @@ def test_every_eight_bit_value_survives_the_round_trip():
     np.testing.assert_array_equal(logic.to_bgr(image)[0, :, 0], np.arange(256))
 
 
-def test_alpha_is_dropped_and_out_of_range_values_are_clipped():
-    image = torch.tensor([[[1.5, -0.5, 0.0, 0.25]]])
+def test_out_of_range_values_are_clipped():
+    image = torch.tensor([[[1.5, -0.5, 0.0]]])
 
     np.testing.assert_array_equal(logic.to_bgr(image)[0, 0], [0, 0, 255])
+
+
+def test_a_transparent_picture_is_laid_on_white():
+    rgba, on_white = see_through()
+
+    pixels = logic.to_bgr(rgba)
+
+    np.testing.assert_array_equal(pixels, logic.to_bgr(on_white))
+    assert pixels[:, :85].min() == 255
 
 
 # --- crops ------------------------------------------------------------------
@@ -59,6 +68,20 @@ def test_crops_are_rgb_and_none_without_a_face(detector):
     assert nothing is None
     assert crop.shape == (112, 112, 3)
     np.testing.assert_array_equal(crop[60, 56], [255, 250, 245])
+
+
+def test_a_face_crop_does_not_show_hidden_pixels():
+    pytest.importorskip("cv2")
+    from kikotools.tools.likeness_score.detector import Face
+
+    class Detector:
+        def detect(self, image):
+            points = [[95, 100], [160, 100], [128, 130], [100, 160], [155, 160]]
+            return [Face(np.array([64, 64, 192, 192]), np.float32(points), 0.9)]
+
+    from_rgba, from_white = logic.face_crops(see_through(), Detector())
+
+    np.testing.assert_array_equal(from_rgba, from_white)
 
 
 def test_a_bordered_search_crops_from_the_bordered_image():
@@ -377,5 +400,5 @@ def test_strip_keeps_the_batch_dtype_and_an_opaque_alpha():
     strip = strip_of(images, [0.5, 0.1])
 
     assert strip.dtype == torch.float64
-    assert strip.shape[0] == 2 and (strip[..., 3] == 1).all()
+    assert strip.shape[0] == 2 and (strip[..., 3] == 1).all()  # strip_of: image kept
     assert not torch.equal(strip[0], strip[1])

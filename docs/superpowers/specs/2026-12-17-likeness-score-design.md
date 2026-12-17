@@ -51,6 +51,7 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
 - A reference without a detectable face fails with an error that names its index. The score is meaningless without it.
 - The score is the mean cosine similarity of the L2-normalized embeddings, using the largest face in each image. That is Fizgig's method.
 - The outputs `scores` and `style_scores` stay 0-1, as in Fizgig's files. Only the strip and the report use percentages.
+- A picture with transparency is laid on white before either score, as in Fizgig, so colors hidden under transparent pixels do not count. The annotated output keeps its own alpha.
 - The report ranks by likeness and shows both percentages, and says how many style pictures were used. In a test on one training set, 3 to 8 style pictures read about 19 points lower than the full set and ranked the images differently; 32 read about 3 points lower. With fewer than 32 the report says that the style score reads low.
 - A `reference` or `style_reference` batch of 1x1 pixels is the Local Image Loader's output when nothing is picked. It is an error that says to pick images.
 - A label count that differs from the batch size is an error that names both counts.
@@ -85,6 +86,7 @@ Store the models in a `models/face_identity/` folder registered through `folder_
   - This repo is public, so no photo, crop or sample of a person is committed. The test reads a local JSON file named by `KIKOTOOLS_LIKENESS_PARITY` and skips when it is unset. CI covers the same code with synthetic data.
 - **Style parity.** Same method and limit as the likeness parity: every shown style score within 0.01 of Fizgig's, against the same training pictures.
 - **Alignment.** Check that the detector and alignment port gives the same 112x112 crop as `insightface`'s `norm_crop` on one fixture image (mean absolute difference under 2 out of 255). Run this check in Fizgig's venv, which has `insightface`, and record the result.
+- **Transparency.** A transparent picture gives the same pixels as its version on white, for both scores.
 - **Failure paths.** Cover an empty Local Image Loader batch, a reference with no face, an image with no face, a batch of 1, and labels that don't match the batch size.
 - Follow the repo's usual rules: TDD and the 85% coverage gate, and a cross-engine review before the PR.
 

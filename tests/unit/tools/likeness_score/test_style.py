@@ -9,6 +9,8 @@ import torch
 
 from kikotools.tools.likeness_score import style
 
+from .fakes import see_through
+
 CPU = torch.device("cpu")
 
 
@@ -58,6 +60,14 @@ def test_the_resize_is_bicubic():
     red = style.preprocess(image)[0, 0] * 0.229 + 0.485
 
     assert red.min() < 0.24 and red.max() > 0.76
+
+
+def test_the_style_does_not_see_hidden_pixels():
+    rgba, on_white = see_through()
+
+    torch.testing.assert_close(
+        style.preprocess(rgba), style.preprocess(on_white), rtol=0, atol=0
+    )
 
 
 # --- network ----------------------------------------------------------------

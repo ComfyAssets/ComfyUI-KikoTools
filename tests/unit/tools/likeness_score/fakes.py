@@ -1,10 +1,26 @@
 """A stand-in for the SCRFD onnxruntime session, so no model file is needed."""
 
 import numpy as np
+import torch
 
 STRIDES = (8, 16, 32)
 ANCHORS = 2
 LANDMARKS = ((0.3, 0.4), (0.7, 0.4), (0.5, 0.6), (0.35, 0.8), (0.65, 0.8))
+
+
+def see_through(seed=0):
+    """An RGBA picture whose hidden pixels are black, and the same one on white."""
+    colors = np.random.default_rng(seed).integers(0, 256, (256, 256, 3), np.uint8)
+    alpha = np.zeros((256, 256, 1), np.uint8)  # the left third is hidden
+    alpha[:, 85:170] = 100  # the middle shows partly
+    alpha[:, 170:] = 255
+    colors[:, :85] = 0
+    share = alpha / 255
+    on_white = np.round(colors * share + 255 * (1 - share)).astype(np.uint8)
+    rgba = np.concatenate([colors, alpha], axis=-1)
+    return tuple(
+        torch.from_numpy(pixels.astype(np.float32) / 255) for pixels in (rgba, on_white)
+    )
 
 
 class FakeSession:

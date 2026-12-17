@@ -15,8 +15,8 @@ The file can hold a style set as well, or instead:
                "references": [{"path": "a.png"}, ...],
                "samples": [{"path": "b.png", "style": 0.97}, ...]}}
 
-The references must have one size, as in an IMAGE batch. Run it with ComfyUI's own
-Python, whose OpenCV, onnxruntime and transformers are the ones the node uses.
+Run it with ComfyUI's own Python, whose OpenCV, onnxruntime and transformers are the
+ones the node uses.
 """
 
 import json
@@ -60,9 +60,10 @@ def recorded_style(parity_file):
 
 
 def load(entry):
-    """A picture as ComfyUI's Load Image gives it."""
+    """A picture as an IMAGE tensor, with its alpha when it has transparency."""
     with Image.open(entry["path"]) as image:
-        pixels = np.array(image.convert("RGB")).astype(np.float32) / 255.0
+        mode = "RGBA" if image.has_transparency_data else "RGB"
+        pixels = np.array(image.convert(mode)).astype(np.float32) / 255.0
     return torch.from_numpy(pixels)
 
 
@@ -104,10 +105,11 @@ def test_scores_match_fizgig(recorded):
 
 def test_style_scores_match_fizgig(recorded_style):
     samples = recorded_style["samples"]
-    batch = torch.stack([load(entry) for entry in recorded_style["references"]])
 
     scores = style.score_style(
-        batch, [load(entry) for entry in samples], recorded_style["dinov2"]
+        map(load, recorded_style["references"]),
+        map(load, samples),
+        recorded_style["dinov2"],
     )
 
     expected = [sample["style"] for sample in samples]

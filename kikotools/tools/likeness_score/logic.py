@@ -40,10 +40,18 @@ MIN_FONT_SIZE = 4
 
 
 def to_bgr(image: torch.Tensor) -> np.ndarray:
-    """One H x W x C image in 0..1 as the BGR uint8 pixels the detector expects."""
-    rgb = image[..., :3].float().cpu().numpy()
-    pixels = np.round(np.clip(rgb, 0.0, 1.0) * 255.0).astype(np.uint8)
-    return np.ascontiguousarray(pixels[..., ::-1])
+    """One H x W x C image in 0..1 as the BGR uint8 pixels the detector expects.
+
+    A transparent one is laid on white first, as in Fizgig, so the colors hidden
+    under its transparent pixels count for neither score.
+    """
+    values = image.float().cpu().numpy()
+    pixels = np.round(np.clip(values, 0.0, 1.0) * 255.0).astype(np.uint8)
+    if pixels.shape[-1] == 4:
+        picture = Image.fromarray(pixels)
+        white = Image.new("RGBA", picture.size, (255, 255, 255, 255))
+        pixels = np.asarray(Image.alpha_composite(white, picture))
+    return np.ascontiguousarray(pixels[..., 2::-1])
 
 
 def face_crops(

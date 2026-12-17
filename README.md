@@ -417,6 +417,9 @@ The likeness is the mean cosine similarity of the image's largest face to the re
 2. Connect its `refs_preview` output to `style_reference`.
 3. Pick 32 pictures or more. In one test, 3 to 8 pictures read about 19 points lower than the full set and ranked the images differently; 32 read about 3 points lower. The report says so when there are fewer than 32.
 4. Leave out mask files, such as `photo-masklabel.png`. They are not part of the look.
+5. Flatten transparent pictures on white before you pick them. `refs_preview` has no transparency, so the colors hidden under transparent pixels would count.
+
+An image that arrives with transparency is laid on white before it is scored, like in Fizgig, and the `images` output keeps its transparency.
 
 The loader scales and crops every picture to the size of the first one. With pictures of different shapes the score can differ from Fizgig's, which reads each file as it is.
 
