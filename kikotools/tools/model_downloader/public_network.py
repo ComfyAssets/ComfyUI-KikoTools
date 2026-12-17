@@ -39,6 +39,8 @@ _KNOWN_PUBLIC = (
     "hf.co",
 )
 _PLAIN_HOST = re.compile(r"^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$")
+# A host whose last part is a number is an IPv4 address in some spelling.
+_NUMERIC_HOST = re.compile(r"(^|\.)([0-9]+|0x[0-9a-f]*)\.?$")
 _PROXIED = "_kiko_proxied"
 
 
@@ -176,6 +178,17 @@ def _tls_context() -> ssl.SSLContext:
     return context
 
 
+def _is_ambiguous_ipv4(host: str) -> bool:
+    """An IPv4 address that a proxy could read as another one, like 010.0.0.1."""
+    if not _NUMERIC_HOST.search(host):
+        return False
+    try:
+        ipaddress.IPv4Address(host)
+    except ValueError:
+        return True
+    return False
+
+
 def _check_proxied_host(request: Any) -> None:
     """Refuse a host that is not public before a proxy is asked for it.
 
@@ -189,6 +202,8 @@ def _check_proxied_host(request: Any) -> None:
     except ValueError:
         raise AddressNotPublicError() from None
     if parts.netloc != request.host or not _PLAIN_HOST.match(parts.netloc):
+        raise AddressNotPublicError()
+    if _is_ambiguous_ipv4(host):
         raise AddressNotPublicError()
     try:
         endpoints = _look_up(host, port)
@@ -227,7 +242,11 @@ class _HTTPSHandler(urllib.request.HTTPSHandler):
 
 
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Only follow http(s) redirects; drop credentials on cross-host or https-to-http hops."""
+    """Only follow http(s) redirects; drop credentials on cross-host or https-to-http hops.
+
+    The proxy's login is always dropped: the next hop may not use the proxy, and
+    urllib adds it again when it does.
+    """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
@@ -236,8 +255,11 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
                 newurl, code, "Redirect to disallowed URL scheme", headers, fp
             )
         new_request = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_request is None:
+            return None
+        new_request.remove_header("Proxy-authorization")
         old = urlsplit(req.full_url)
-        if new_request is not None and (
+        if (
             target.netloc.lower() != old.netloc.lower()
             or target.scheme.lower() != "https"
         ):

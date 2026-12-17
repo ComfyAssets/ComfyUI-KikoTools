@@ -4,6 +4,7 @@ Name lookups and connections are replaced: no test here uses the real network. T
 last class sends real HTTP to a server on this machine that stands in for the internet.
 """
 
+import http.client
 import http.server
 import os
 import socket
@@ -363,6 +364,64 @@ class TestRealRequests:
         assert len(internet.connections) == 1
 
 
+class TestProxyPassword:
+    """The operator's proxy login is for the proxy, never for a site."""
+
+    LOGIN = "http://user:pass@10.9.9.9:3128"
+
+    @pytest.fixture
+    def settings(self, internet, site, monkeypatch):
+        chosen = {}
+        monkeypatch.setattr(urllib.request, "getproxies", lambda: chosen)
+        monkeypatch.setattr(
+            urllib.request, "proxy_bypass", lambda host: host.startswith("cdn.")
+        )
+        monkeypatch.setattr(net, "_tls_context", lambda: PlainTLS())
+        internet.names["10.9.9.9"] = ["10.9.9.9"]
+        return chosen
+
+    def sent(self, site):
+        return [headers["Proxy-Authorization"] for _, _, headers in site.requests]
+
+    def test_proxy_for_https_only(self, site, settings, monkeypatch, tmp_path):
+        settings["https"] = self.LOGIN
+
+        # The stand-in proxy has no CONNECT: answer the https hop from here.
+        def https_open(handler, request):
+            assert request.has_header("Proxy-authorization")
+            request._tunnel_host = None
+            return handler.do_open(http.client.HTTPConnection, request)
+
+        monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+        for host in ("10.9.9.9:3128", "files.example"):
+            site.pages[(host, "/m.bin")] = redirect("http://files.example/plain.bin")
+        site.pages[("files.example", "/plain.bin")] = (200, {}, b"model")
+        CustomDownloader(models_root=str(tmp_path)).download(
+            "https://files.example/m.bin", str(tmp_path)
+        )
+        assert self.sent(site)[-1] is None
+
+    def test_redirect_to_a_host_without_the_proxy(self, site, settings, tmp_path):
+        settings["http"] = self.LOGIN
+        url = "http://files.example/m.bin"
+        site.pages[("files.example", url)] = redirect("http://cdn.example/plain.bin")
+        site.pages[("cdn.example", "/plain.bin")] = (200, {}, b"model")
+        CustomDownloader(models_root=str(tmp_path)).download(url, str(tmp_path))
+        first, second = self.sent(site)
+        assert first.startswith("Basic ") and second is None
+
+    def test_the_next_hop_through_the_proxy_gets_it_again(
+        self, site, settings, tmp_path
+    ):
+        settings["http"] = self.LOGIN
+        url, other = "http://files.example/m.bin", "http://files.example/n.bin"
+        site.pages[("files.example", url)] = redirect(other)
+        site.pages[("files.example", other)] = (200, {}, b"model")
+        CustomDownloader(models_root=str(tmp_path)).download(url, str(tmp_path))
+        first, second = self.sent(site)
+        assert first and first == second
+
+
 class PlainTLS:
     def wrap_socket(self, raw, server_hostname=None):
         return raw
@@ -398,6 +457,8 @@ class TestProxy:
         + ["http://127.0.0.1/x.bin", "http://127%2e0.0.1/x.bin", "http://[::1]/x.bin"]
         + ["http://0x7f.1/x.bin", "http://2130706433/x.bin", "http://127.1/x.bin"]
         + ["http://wiki/x.bin", "http://localhost/x.bin", "http://nas.local/x.bin"]
+        + ["http://010.0.0.1/x.bin", "http://8.8.010.8/x.bin", "http://0x8.8.8.8/x.bin"]
+        + ["http://010.0.0.1./x.bin", "http://134744072/x.bin", "http://8.8.2056/x.bin"]
         + ["http://unknown.example/x.bin", "http://nothuggingface.co/x.bin"]
         + ["http://me@files.example/x.bin", "http://10.0.0.1\\@files.example/x.bin"],
     )
@@ -405,9 +466,21 @@ class TestProxy:
         self, internet, proxy, tmp_path, url
     ):
         internet.names["127.0.0.1"] = ["127.0.0.1"]
+        # This computer reads these as a public address; a proxy may read another one.
+        for odd in ("010.0.0.1", "010.0.0.1.", "8.8.010.8", "0x8.8.8.8"):
+            internet.names[odd] = ["8.0.0.1"]
+        for odd in ("134744072", "8.8.2056"):
+            internet.names[odd] = ["8.8.8.8"]
         with pytest.raises(ValueError, match="public internet"):
             CustomDownloader(models_root=str(tmp_path)).download(url, str(tmp_path))
         assert internet.connections == []
+
+    def test_a_plain_public_address_goes_through_it(self, internet, proxy, tmp_path):
+        internet.names["8.8.8.8"] = ["8.8.8.8"]
+        page = ("8.8.8.8", "http://8.8.8.8/m.bin")
+        proxy.pages[page] = (200, {}, b"model")
+        CustomDownloader(models_root=str(tmp_path)).download(page[1], str(tmp_path))
+        assert len(proxy.requests) == 1
 
     @pytest.mark.parametrize(
         "url,asked",
