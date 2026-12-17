@@ -37,6 +37,8 @@ KEPT = (
     "CHANGELOG.md",
     "kikotools/tools/model_downloader/node.py",
     "kikotools/tools/prompt_enhancer/system_prompts/krea2.md",
+    "kikotools/tools/likeness_score/THIRD_PARTY_NOTICES.md",
+    "kikotools/tools/likeness_score/LICENSE-APACHE-2.0.txt",
     "web/kiko_local_image_loader.js",
 )
 
@@ -71,6 +73,7 @@ def test_development_files_are_left_out(path):
 
 @pytest.mark.parametrize("path", KEPT)
 def test_package_files_stay(path):
+    assert (ROOT / path).is_file()
     assert not ignored(path)
 
 
