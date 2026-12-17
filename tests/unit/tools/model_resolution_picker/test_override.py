@@ -132,8 +132,10 @@ def test_invalid_json_is_ignored_with_one_warning(tmp_path, caplog):
     assert data is families.SHIPPED_DATA
     assert len(warnings) == 1
     assert warnings[0].startswith("Override ignored: ")
-    assert str(path) in warnings[0]
-    assert warnings[0] in caplog.text
+    # The browser gets the usual name of the file; its full path is for the console.
+    assert "ComfyUI/user/kikotools/model_resolutions.json" in warnings[0]
+    assert str(path) not in warnings[0]
+    assert str(path) in caplog.text
 
 
 def test_non_object_json_is_ignored(tmp_path):

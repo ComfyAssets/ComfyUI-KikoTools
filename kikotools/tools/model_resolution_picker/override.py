@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 OVERRIDE_DIR = "kikotools"
 OVERRIDE_NAME = "model_resolutions.json"
+SHOWN_PATH = f"ComfyUI/user/{OVERRIDE_DIR}/{OVERRIDE_NAME}"
 MAX_REPORTED_PROBLEMS = 3
 
 Table = Dict[str, Any]
@@ -86,7 +87,8 @@ def merge_override(shipped: Table, override: Table) -> Table:
 def _ignored(path: Path, reason: str, shipped: Table) -> Tuple[Table, List[str]]:
     message = f"Override ignored: {path}: {reason}"
     logger.warning(message)
-    return shipped, [message]
+    # The browser gets the file's usual name; the full path is in the console.
+    return shipped, [message.replace(str(path), SHOWN_PATH)]
 
 
 def _build(path: Path, shipped: Table) -> Tuple[Table, List[str]]:
