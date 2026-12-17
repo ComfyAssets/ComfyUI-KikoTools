@@ -381,6 +381,21 @@ def test_best_index(scores, index):
     assert logic.best_index(scores) == index
 
 
+@pytest.mark.parametrize(
+    "scores, best_from, index",
+    [
+        ([0.9, 0.1, 0.5, 0.3], 1, 2),  # still counted over all images
+        ([0.9, 0.5, 0.5], 1, 1),
+        ([0.9, 0.1], 0, 0),
+        ([0.9, 0.8, 0.1], 2, 2),
+        ([0.9, -1.0, -0.2], 1, 2),
+        ([0.9, -1.0, -1.0], 1, -1),
+    ],
+)
+def test_images_before_best_from_cannot_be_the_best(scores, best_from, index):
+    assert logic.best_index(scores, best_from) == index
+
+
 # --- percentages ------------------------------------------------------------
 
 
@@ -413,7 +428,7 @@ def test_the_likeness_is_rounded_to_four_places_before_the_percentage(score, per
 def test_the_four_places_do_not_change_the_verdict_or_the_ranking():
     report = logic.build_report(["a", "b"], [0.41998, 0.41999], reference_count=1)
 
-    assert report.endswith("1.  42%  borderline  b\n2.  42%  borderline  a\n")
+    assert report.endswith("1.  42%  borderline  b  (best)\n2.  42%  borderline  a\n")
 
 
 # --- labels -----------------------------------------------------------------
@@ -450,7 +465,7 @@ def test_report_ranks_the_images():
         "Likeness score: 4 images against 3 reference photos\n"
         "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
         "\n"
-        "1.  73%  match       third\n"
+        "1.  73%  match       third  (best)\n"
         "2.  40%  borderline  first\n"
         "3.  10%  drift       fourth\n"
         "-  no face           second\n"
@@ -472,7 +487,7 @@ def test_report_with_style_still_ranks_by_likeness():
         "Style score: against 32 style pictures, green 70% or more, "
         "yellow 40% or more, red below\n"
         "\n"
-        "1.  73%  match       style  60%  third\n"
+        "1.  73%  match       style  60%  third  (best)\n"
         "2.  40%  borderline  style  97%  first\n"
         "-  no face           style   5%  second\n"
     )
@@ -495,8 +510,49 @@ def test_report_says_that_the_best_match_was_scored():
         "Face: best match, the face in each image most like the references\n"
         "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
         "\n"
-        "1.  50%  match       only\n"
+        "1.  50%  match       only  (best)\n"
     )
+
+
+def test_report_says_which_images_were_left_out_of_the_best():
+    report = logic.build_report(
+        ["photo", "other photo", "low", "high", "none"],
+        [0.9, 0.1, 0.4, 0.5, -1.0],
+        reference_count=1,
+        best_from=2,
+    )
+
+    assert report == (
+        "Likeness score: 5 images against 1 reference photo\n"
+        "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
+        "Best: chosen from image 2 on, counted from 0; the first 2 images are "
+        "left out\n"
+        "\n"
+        "1.  90%  match       photo  (left out of best)\n"
+        "2.  50%  match       high  (best)\n"
+        "3.  40%  borderline  low\n"
+        "4.  10%  drift       other photo  (left out of best)\n"
+        "-  no face           none\n"
+    )
+
+
+def test_report_says_that_one_image_was_left_out():
+    report = logic.build_report(["a", "b"], [0.5, 0.4], 1, best_from=1)
+
+    assert "from image 1 on, counted from 0; the first image is left out\n" in report
+
+
+def test_report_marks_only_the_first_of_equals():
+    report = logic.build_report(["a", "b"], [0.5, 0.5], 1)
+
+    assert report.count("(best)") == 1
+    assert "a  (best)\n" in report
+
+
+def test_report_marks_nothing_when_no_image_that_counts_has_a_face():
+    report = logic.build_report(["a", "b"], [0.5, -1.0], 1, best_from=1)
+
+    assert "(best)" not in report
 
 
 def test_report_for_one_image_and_one_reference():

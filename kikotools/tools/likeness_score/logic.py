@@ -164,11 +164,14 @@ def verdict(score: float) -> str:
     return "drift"
 
 
-def best_index(scores: Sequence[float]) -> int:
-    """Index of the highest score, the first of equals; -1 when no image has a face."""
-    if all(score == NO_FACE for score in scores):
+def best_index(scores: Sequence[float], best_from: int = 0) -> int:
+    """Index of the highest score, the first of equals; -1 without any face.
+
+    Images before best_from do not count, but the index is still over all images.
+    """
+    if all(score == NO_FACE for score in scores[best_from:]):
         return -1
-    return max(range(len(scores)), key=lambda i: scores[i])
+    return max(range(best_from, len(scores)), key=lambda i: scores[i])
 
 
 def percentage(score: float) -> str:
@@ -215,6 +218,14 @@ def _style_header(style_count: int) -> List[str]:
     return lines
 
 
+def _best_from_header(best_from: int) -> str:
+    left_out = "image is" if best_from == 1 else f"{best_from} images are"
+    return (
+        f"Best: chosen from image {best_from} on, counted from 0; the first "
+        f"{left_out} left out"
+    )
+
+
 def build_report(
     names: Sequence[str],
     scores: Sequence[float],
@@ -222,8 +233,12 @@ def build_report(
     style: Optional[Sequence[float]] = None,
     style_count: int = 0,
     best_match: bool = False,
+    best_from: int = 0,
 ) -> str:
-    """The images ranked by likeness, the ones without a face last."""
+    """The images ranked by likeness, the ones without a face last.
+
+    The best image is marked, and so are the ones before best_from.
+    """
     lines = [
         f"Likeness score: {_count(len(scores), 'image')} against "
         f"{_count(reference_count, 'reference photo')}",
@@ -231,9 +246,12 @@ def build_report(
         f"Thresholds: match {percentage(MATCH)} or more, borderline "
         f"{percentage(BORDERLINE)} or more, drift below",
         *([] if style is None else _style_header(style_count)),
+        *([_best_from_header(best_from)] if best_from else []),
         "",
     ]
     rank_width = len(str(len(scores))) + 2
+    marks = {i: "  (left out of best)" for i in range(best_from)}
+    marks[best_index(scores, best_from)] = "  (best)"  # -1 is no image
     ranking = sorted(range(len(scores)), key=lambda i: -scores[i])
     for rank, i in enumerate(ranking, start=1):
         kind = verdict(scores[i])
@@ -241,8 +259,9 @@ def build_report(
             place, result = "-", kind
         else:
             place, result = f"{rank}.", f"{likeness_percentage(scores[i]):>4}  {kind}"
+        mark = marks.get(i, "")
         look = "" if style is None else f"style {percentage(style[i]):>4}  "
-        lines.append(f"{place:<{rank_width}}{result:<16}  {look}{names[i]}")
+        lines.append(f"{place:<{rank_width}}{result:<16}  {look}{names[i]}{mark}")
     return "\n".join(lines) + "\n"
 
 

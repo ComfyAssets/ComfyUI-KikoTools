@@ -48,6 +48,16 @@ def require_face_choice(face: str) -> None:
         raise ValueError(f"'face' is {face!r}. It must be one of {choices}.")
 
 
+def require_best_from(best_from: int, count: int) -> None:
+    """Refuse a value that leaves no image to be the best."""
+    if not 0 <= best_from < count:
+        images = "1 image" if count == 1 else f"{count} images"
+        raise ValueError(
+            f"'best_from' is {best_from}, but there are {images} to score, counted "
+            f"from 0. It can be 0 to {count - 1}."
+        )
+
+
 class KikoLikenessScoreNode(ComfyAssetsBaseNode):
     """Score each image's face against reference photos, and its look on request."""
 
@@ -105,7 +115,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         )
                     },
                 ),
-                # Last, so the widget values in saved workflows keep their places.
+                # A new widget goes last, so the widget values in saved workflows
+                # keep their places.
                 "face": (
                     list(FACE_CHOICES),
                     {
@@ -121,6 +132,19 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         ),
                     },
                 ),
+                "best_from": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "tooltip": (
+                            "The first image, counted from 0, that can be the best "
+                            "one. Images before it are still scored and reported. "
+                            "Set it to 1 when image 0 is a real photo, which would "
+                            "win otherwise."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -131,8 +155,9 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         "The input images, each with its score strip when annotate is on",
         "One likeness score per image, as a list: a cosine similarity, at most 1 and "
         "slightly below 0 for some strangers; -1 for an image without a face",
-        "The images ranked by likeness, with the scores in percent",
-        "Index of the image with the best likeness, from 0; -1 when no image has a face",
+        "The images ranked by likeness, with the scores in percent and the best marked",
+        "Index of the image with the best likeness, counted from 0 over all images; -1 "
+        "when no image that counts for best_from has a face",
         "One style score per image, 0-1, as a list; -1 without a style_reference",
     )
     FUNCTION = "score"
@@ -156,6 +181,7 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         labels: Optional[str] = None,
         style_reference: Optional[torch.Tensor] = None,
         face: str = LARGEST,
+        best_from: int = 0,
     ) -> Tuple[torch.Tensor, List[float], str, int, List[float]]:
         require_face_choice(face)
         best_match = face == BEST_MATCH
@@ -167,6 +193,7 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             models.append(DINOV2)
         require_images(images=images, **picked)
         require_picked(**picked)
+        require_best_from(best_from, images.shape[0])
         names = image_names(labels, images.shape[0])
         for module in packages:
             require(module)
@@ -178,9 +205,16 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             # After AdaFace has left the device, so the two are never there together.
             style = score_style(style_reference, images, dinov2[0])
             style_count = style_reference.shape[0]
+        best = best_index(scores, best_from)
         report = build_report(
-            names, scores, reference.shape[0], style, style_count, best_match
+            names,
+            scores,
+            reference.shape[0],
+            style,
+            style_count,
+            best_match,
+            best_from,
         )
         annotated = add_strips(images, scores, style) if annotate else images
         style_scores = [NO_STYLE] * len(scores) if style is None else style
-        return annotated, scores, report, best_index(scores), style_scores
+        return annotated, scores, report, best, style_scores

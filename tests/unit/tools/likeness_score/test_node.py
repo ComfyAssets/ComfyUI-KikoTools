@@ -54,10 +54,18 @@ def test_inputs_and_outputs():
     assert inputs["required"]["annotate"][1]["default"] is True
     assert inputs["optional"]["labels"][0] == "STRING"
     # A new widget goes last, so the values in saved workflows keep their places.
-    assert list(inputs["optional"]) == ["labels", "style_reference", "face"]
+    assert list(inputs["optional"]) == [
+        "labels",
+        "style_reference",
+        "face",
+        "best_from",
+    ]
     assert inputs["optional"]["style_reference"][0] == "IMAGE"
     assert inputs["optional"]["face"][0] == ["largest", "best match"]
     assert inputs["optional"]["face"][1]["default"] == "largest"
+    assert inputs["optional"]["best_from"][0] == "INT"
+    assert inputs["optional"]["best_from"][1]["default"] == 0
+    assert inputs["optional"]["best_from"][1]["min"] == 0
     assert KikoLikenessScoreNode.RETURN_TYPES == (
         "IMAGE",
         "FLOAT",
@@ -180,6 +188,32 @@ def test_an_unknown_face_choice_stops_before_any_model_is_fetched(scored):
 
     with pytest.raises(ValueError, match="'smallest'.*'largest', 'best match'"):
         KikoLikenessScoreNode().score(images, images, True, face="smallest")
+
+    assert "models" not in scored
+
+
+def test_best_from_keeps_the_images_before_it_from_being_the_best(scored):
+    scored["scores"] = [0.9, 0.4, 0.6]
+    images = torch.rand(3, 64, 64, 3)
+
+    _, scores, report, best, _ = KikoLikenessScoreNode().score(
+        images, images, True, best_from=1
+    )
+
+    assert scores == [0.9, 0.4, 0.6]
+    assert best == 2
+    assert "image 2  (best)" in report
+    assert "image 0  (left out of best)" in report
+
+
+@pytest.mark.parametrize("best_from", [2, 7, -1])
+def test_best_from_outside_the_batch_stops_before_any_model_is_fetched(
+    scored, best_from
+):
+    images = torch.rand(2, 8, 8, 3)
+
+    with pytest.raises(ValueError, match=f"'best_from' is {best_from}.* 2 images"):
+        KikoLikenessScoreNode().score(images, images, True, best_from=best_from)
 
     assert "models" not in scored
 
