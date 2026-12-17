@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.12.0
+
+### Added
+
+- Kiko Likeness Score node in 🫶 ComfyAssets/💾 Images. It scores how close the
+  face in each image is to reference photos of the person, with the same method
+  and thresholds as the Fizgig trainer, adds a colored strip with the percentage
+  below each image, and returns the scores, a ranked report and the index of the
+  best image. It downloads two face models (about 480 MB) on first use. Their
+  weights are for non-commercial research use only.
+- Kiko Likeness Score: connect a training set to the optional `style_reference`
+  input, for example from the Local Image Loader's `refs_preview`, to also score
+  how close each image is to its look, like Fizgig's Style score. The strip and
+  the report show both percentages, and `style_scores` returns the values. This
+  downloads DINOv2-base (about 350 MB, Apache-2.0) the first time.
+
 ## 1.11.2
 
 ### Changed

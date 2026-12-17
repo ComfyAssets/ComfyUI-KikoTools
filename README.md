@@ -19,6 +19,15 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.12.0: Likeness Score
+
+The new [Kiko Likeness Score](#-kiko-likeness-score) tells you by number which
+epoch of a character LoRA looks most like the person. It scores every image's
+face against reference photos with the same method as the Fizgig trainer, adds
+a colored percentage strip below each image and ranks them in a report. Connect
+your training set and it scores the style too. The face models are for
+non-commercial research use only. See the [release notes](CHANGELOG.md).
+
 ## 1.11.0: Character Hint
 
 Two new nodes, [Character Hint (Female) and Character Hint (Male)](#-character-hint-female--male),
@@ -119,6 +128,7 @@ switching, workflow persistence and cleanup. See the retained
 | [🖼️ Image to Multiple Of](#️-image-to-multiple-of) | Adjust dimensions to multiples for compatibility | 🖼️ Resolution |
 | [📉 Image Scale Down By](#-image-scale-down-by) | Scale images down by a factor with quality preservation | 🖼️ Resolution |
 | [🎬 Film Grain](#-film-grain) | Add realistic film grain effects to images | 💾 Images |
+| [🪞 Kiko Likeness Score](#-kiko-likeness-score) | Score how close each image is to a person's reference photos, and to a training set's look | 💾 Images |
 | [🔤 Embedding Autocomplete](#-embedding-autocomplete) | Smart autocomplete for embeddings, LoRAs, and tags | 🔧 Utils |
 | [🧹 Kiko Purge VRAM](#-kiko-purge-vram) | Free GPU memory between workflow stages: unload models, return the cache, or both | 🛠️ Utils |
 | [📂 Local Image Loader](#-local-image-loader) | Gallery that loads a local image, a folder path, or ordered refs for MiniMax H3 | 💾 Images |
@@ -391,6 +401,53 @@ Add realistic analog film grain effects to generated images.
 - Simulate different film stocks (35mm, 16mm, etc.)
 - Add texture to overly smooth AI renders
 - Match grain from reference photography
+
+#### 🪞 Kiko Likeness Score
+Scores how close the face in each image is to reference photos of a person, the way the Fizgig trainer scores its samples. It can also score how close each image is to the look of a picture set. Use it to pick the best epoch of a character LoRA from a batch by number instead of by eye.
+
+- **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
+- **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
+- **`labels`** (optional): one label per image, each on its own line, used in the report
+- **`annotate`**: adds a strip with the score in percent below each image, so no pixels are hidden and the output is taller than the input
+- **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
+
+| Likeness | Verdict | Strip |
+|----------|---------|-------|
+| 42% or more | match | green |
+| 36% or more | borderline | yellow |
+| below 36% | drift | red |
+| none | no face found | gray |
+
+The likeness is the mean cosine similarity of the image's largest face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
+
+Only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs, so use prompts with one person to compare checkpoints.
+
+**Style score**: how close an image is to the picture set as a whole (texture, palette, line, medium), not who is in it. It is Fizgig's Style score: the similarity to the 8 closest pictures of the set, on a scale where unrelated pictures read about 10%. Its half of the strip is green from 70%, yellow from 40% and red below. To use it:
+
+1. Add a [Local Image Loader](#-local-image-loader), open the training folder and pick the pictures as refs (Ctrl-click, or Cmd-click on a Mac).
+2. Connect its `refs_preview` output to `style_reference`.
+3. Pick 32 pictures or more. In one test, 3 to 8 pictures read about 19 points lower than the full set and ranked the images differently; 32 read about 3 points lower. The report says so when there are fewer than 32.
+4. Leave out mask files, such as `photo-masklabel.png`. They are not part of the look.
+5. Flatten transparent pictures on white before you pick them. `refs_preview` has no transparency, so the colors hidden under transparent pixels would count.
+
+An image that arrives with transparency is laid on white before it is scored, like in Fizgig, and the `images` output keeps its transparency.
+
+The loader scales and crops every picture to the size of the first one. With pictures of different shapes the score can differ from Fizgig's, which reads each file as it is.
+
+**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
+
+**Models**: the files are downloaded to `models/face_identity/` when they are first needed, pinned to a revision and checked by SHA-256.
+
+| Use | Files | Download |
+|-----|-------|----------|
+| Likeness only | `det_10g.onnx`, `adaface_vit_base_webface4m.safetensors` | about 480 MB |
+| With `style_reference` | also `dinov2_base.safetensors` | about 820 MB in total |
+
+If you already have one of them, copy it there under that name to skip the download.
+
+> ⚠️ **Non-commercial weights.** Both face models (InsightFace's SCRFD detector and CVLface's AdaFace) are released for non-commercial research use only. They are not part of this pack, and its MIT license does not cover them. DINOv2-base, used for the style score, is Apache-2.0.
+
+**Packages**: the node needs OpenCV and onnxruntime in ComfyUI's Python environment. They are only loaded when it runs. If one is missing, the error names it: `pip install opencv-python-headless`, and `pip install onnxruntime-gpu` (or `onnxruntime` without an NVIDIA GPU; do not install both). The style score uses transformers, which ComfyUI already installs. The detector always runs on the CPU. AdaFace and DINOv2 run on ComfyUI's device, one after the other, and are unloaded after the run.
 
 #### 🎛️ Flux Sampler Params
 FLUX-optimized parameter generator with intelligent batch processing capabilities.
@@ -1073,6 +1130,7 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **Image to Multiple Of** | Adjust image dimensions to multiples for model compatibility | ✅ Complete | [Docs](examples/documentation/image_to_multiple_of.md) |
 | **Image Scale Down By** | Efficiently scale images down by a specified factor | ✅ Complete | [Docs](#-image-scale-down-by) |
 | **Film Grain** | Add realistic analog film grain effects to images | ✅ Complete | [Docs](#-film-grain) |
+| **Kiko Likeness Score** | Score how close each image is to a person's reference photos, and to a training set's look | ✅ Complete | [Docs](#-kiko-likeness-score) |
 | **Flux Sampler Params** | FLUX-optimized parameter generator with batch support | ✅ Complete | [Docs](examples/documentation/flux_sampler_params.md) |
 | **LoRA Folder Batch** | Batch process multiple LoRAs from folders | ✅ Complete | [Docs](examples/documentation/lora_folder_batch.md) |
 | **Plot Parameters** | Visualize parameter effects with graphs | ✅ Complete | [Docs](examples/documentation/plot_parameters.md) |
@@ -1402,6 +1460,9 @@ MIT License - see [LICENSE](LICENSE) file for details.
 inspired the reusable controls and editor organization. ComfyAssets uses its own
 implementation and styling; no Pixaroma toolkit code or assets are vendored.
 
+
+### Kiko Likeness Score
+The scoring methods and the AdaFace network come from Fizgig by Peter Neill (Apache-2.0), where the style score is by @Murf-Code. The style score uses Meta's [DINOv2](https://github.com/facebookresearch/dinov2) (Apache-2.0). The network is [CVLface](https://github.com/mk-minchul/CVLface)'s by Minchul Kim (MIT), and the face detection and alignment are ported from [InsightFace](https://github.com/deepinsight/insightface) (MIT). See [THIRD_PARTY_NOTICES.md](kikotools/tools/likeness_score/THIRD_PARTY_NOTICES.md).
 
 ### xyz-helpers Tools
 The xyz-helpers collection was adapted from [comfyui-essentials-nodes](https://github.com/cubiq/ComfyUI_essentials) by cubiq. The original project is in maintenance-only mode, and we've adopted these essential tools to ensure continued support and compatibility with modern ComfyUI workflows. We're grateful for cubiq's original work and contributions to the ComfyUI community.
