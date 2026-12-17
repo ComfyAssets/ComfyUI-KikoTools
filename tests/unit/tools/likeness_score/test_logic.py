@@ -1,0 +1,308 @@
+"""Scoring, verdicts, the report and the strip under each image."""
+
+import numpy as np
+import pytest
+import torch
+
+from kikotools.tools.likeness_score import logic
+
+from .fakes import FakeSession, bright_square
+
+GREEN, YELLOW, RED = (
+    logic.STRIP_COLORS[name] for name in ("match", "borderline", "drift")
+)
+
+
+# --- images -----------------------------------------------------------------
+
+
+def test_pixels_are_rounded_and_reordered_to_bgr():
+    image = torch.tensor([[[0.999, 0.5, 0.001]]])
+
+    pixels = logic.to_bgr(image)
+
+    assert pixels.dtype == np.uint8
+    # 254.7, 127.5 and 0.3: truncating would give 254, 127 and 0.
+    np.testing.assert_array_equal(pixels[0, 0], [0, 128, 255])
+
+
+def test_every_eight_bit_value_survives_the_round_trip():
+    values = torch.arange(256, dtype=torch.float32) / 255
+    image = values[None, :, None].expand(1, 256, 3)
+
+    np.testing.assert_array_equal(logic.to_bgr(image)[0, :, 0], np.arange(256))
+
+
+def test_alpha_is_dropped_and_out_of_range_values_are_clipped():
+    image = torch.tensor([[[1.5, -0.5, 0.0, 0.25]]])
+
+    np.testing.assert_array_equal(logic.to_bgr(image)[0, 0], [0, 0, 255])
+
+
+# --- crops ------------------------------------------------------------------
+
+
+@pytest.fixture
+def detector():
+    pytest.importorskip("cv2")
+    from kikotools.tools.likeness_score.detector import FaceDetector
+
+    return FaceDetector(FakeSession(bright_square))
+
+
+def test_crops_are_rgb_and_none_without_a_face(detector):
+    with_face = torch.zeros(640, 640, 3)
+    with_face[200:300, 200:300] = torch.tensor([1.0, 0.98, 0.96])
+
+    crop, nothing = logic.face_crops([with_face, torch.zeros(640, 640, 3)], detector)
+
+    assert nothing is None
+    assert crop.shape == (112, 112, 3)
+    np.testing.assert_array_equal(crop[60, 56], [255, 250, 245])
+
+
+def test_a_bordered_search_crops_from_the_bordered_image():
+    pytest.importorskip("cv2")
+    from kikotools.tools.likeness_score.detector import Face
+
+    class Detector:
+        """Sees the square only once the first border is there."""
+
+        def detect(self, image):
+            if image.shape[0] < 300:
+                return []
+            assert image[60:140, 60:140].min() == 255
+            points = [[84, 92], [116, 92], [100, 108], [88, 124], [112, 124]]
+            box = np.array([60, 60, 140, 140])
+            return [Face(box, np.array(points, dtype=np.float32), 0.9)]
+
+    image = torch.zeros(200, 200, 3)
+    image[10:90, 10:90] = 1.0
+
+    (crop,) = logic.face_crops([image], Detector())
+
+    assert crop[60, 56].min() == 255
+
+
+def test_the_run_can_be_cancelled_between_images(detector, monkeypatch):
+    checks = []
+
+    def cancel_at_the_third():
+        checks.append(1)
+        if len(checks) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(logic, "check_interrupt", cancel_at_the_third)
+
+    with pytest.raises(KeyboardInterrupt):
+        logic.face_crops(torch.zeros(5, 64, 64, 3), detector)
+
+    assert len(detector.session.blobs) == 2 * 6
+
+
+# --- scores -----------------------------------------------------------------
+
+
+def test_score_is_the_mean_similarity_to_the_references():
+    references = [np.array([1.0, 0.0]), np.array([0.6, 0.8])]
+    faces = [np.array([1.0, 0.0]), None, np.array([0.0, 1.0])]
+
+    scores = logic.similarity_scores(references, faces)
+
+    assert scores == pytest.approx([0.8, -1.0, 0.4])
+    assert all(type(score) is float for score in scores)
+
+
+@pytest.fixture
+def fake_models(monkeypatch):
+    """Embeddings come from the crop's first pixel instead of the network."""
+    log = []
+
+    def load_network(path):
+        log.append(("network", path))
+        return "net"
+
+    def embed_face(net, crop, device):
+        log.append(("embed", net))
+        angle = float(crop)
+        return np.array([np.cos(angle), np.sin(angle)])
+
+    monkeypatch.setattr(logic, "open_session", lambda path: FakeSession(bright_square))
+    monkeypatch.setattr(logic, "face_crops", lambda images, detector: list(images))
+    monkeypatch.setattr(logic, "load_network", load_network)
+    monkeypatch.setattr(logic, "embed_face", embed_face)
+    return log
+
+
+def test_each_reference_is_embedded_once(fake_models):
+    scores = logic.score_images([0.0, 0.0], [0.0, None, np.pi], "det", "ada")
+
+    assert scores == pytest.approx([1.0, -1.0, -1.0])
+    assert fake_models == [("network", "ada")] + [("embed", "net")] * 4
+
+
+def test_a_reference_without_a_face_is_named(fake_models):
+    with pytest.raises(ValueError, match="reference photo 1 .*index 0 is the first"):
+        logic.score_images([0.0, None, 0.0], [0.0], "det", "ada")
+
+    assert fake_models == []
+
+
+def test_every_reference_without_a_face_is_named(fake_models):
+    with pytest.raises(ValueError, match="reference photos 0, 2 "):
+        logic.score_images([None, 0.0, None], [0.0], "det", "ada")
+
+
+def test_embedding_can_be_cancelled(fake_models, monkeypatch):
+    def cancel():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(logic, "check_interrupt", cancel)
+
+    with pytest.raises(KeyboardInterrupt):
+        logic.score_images([0.0], [0.0], "det", "ada")
+
+    assert ("embed", "net") not in fake_models
+
+
+# --- verdicts and best ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "score, verdict",
+    [
+        (0.42, "match"),
+        (0.4199, "borderline"),
+        (0.36, "borderline"),
+        (0.3599, "drift"),
+        (-0.05, "drift"),
+        (-1.0, "no face"),
+    ],
+)
+def test_verdicts_use_fizgigs_thresholds(score, verdict):
+    assert logic.verdict(score) == verdict
+
+
+@pytest.mark.parametrize(
+    "scores, index",
+    [([0.1, 0.5, 0.3], 1), ([-1.0, -0.2], 1), ([0.5, 0.5], 0), ([-1.0, -1.0], -1)],
+)
+def test_best_index(scores, index):
+    assert logic.best_index(scores) == index
+
+
+# --- labels -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("labels", [None, "", " \n "])
+def test_without_labels_images_are_numbered_from_zero(labels):
+    assert logic.image_names(labels, 2) == ["image 0", "image 1"]
+
+
+@pytest.mark.parametrize("labels", ["a\nb c", "a\r\nb c\r\n", " a \nb c\n"])
+def test_labels_are_one_per_line(labels):
+    assert logic.image_names(labels, 2) == ["a", "b c"]
+
+
+def test_a_blank_label_keeps_its_place():
+    assert logic.image_names("a\n\nc", 3) == ["a", "image 1", "c"]
+
+
+def test_a_different_label_count_names_both_counts():
+    with pytest.raises(ValueError, match="3 labels.* 2 images"):
+        logic.image_names("a\nb\nc", 2)
+
+
+# --- report -----------------------------------------------------------------
+
+
+def test_report_ranks_the_images():
+    names = ["first", "second", "third", "fourth"]
+
+    report = logic.build_report(names, [0.4, -1.0, 0.7312, 0.1], reference_count=3)
+
+    assert report == (
+        "Likeness score: 4 images against 3 reference photos\n"
+        "Thresholds: match 0.42 or more, borderline 0.36 or more, drift below\n"
+        "\n"
+        "1. 0.7312  match       third\n"
+        "2. 0.4000  borderline  first\n"
+        "3. 0.1000  drift       fourth\n"
+        "-  no face             second\n"
+    )
+
+
+def test_report_for_one_image_and_one_reference():
+    report = logic.build_report(["only"], [0.5], reference_count=1)
+
+    assert report.startswith("Likeness score: 1 image against 1 reference photo\n")
+
+
+# --- strips -----------------------------------------------------------------
+
+
+def strip_of(images, scores):
+    annotated = logic.add_strips(images, scores)
+    height = images.shape[1]
+    assert torch.equal(annotated[:, :height], images)
+    return annotated[:, height:]
+
+
+@pytest.mark.parametrize("width, height", [(512, 768), (1024, 1024), (64, 64)])
+def test_strip_goes_below_and_hides_nothing(width, height):
+    strip = strip_of(torch.rand(1, height, width, 3), [0.5])
+
+    assert strip.shape[2:] == (width, 3)
+    assert 0 < strip.shape[1] < height / 2
+
+
+@pytest.mark.parametrize(
+    "score, color",
+    [
+        (0.5, GREEN),
+        (0.4, YELLOW),
+        (0.1, RED),
+        (-1.0, logic.STRIP_COLORS["no face"]),
+    ],
+)
+def test_strip_color_shows_the_verdict(score, color):
+    strip = strip_of(torch.rand(1, 256, 256, 3), [score])
+
+    corner = (strip[0, 0, 0] * 255).round().int().tolist()
+    assert corner == list(color)
+    assert (strip[0] - strip[0, 0, 0]).abs().max() > 0.3  # and there is text on it
+
+
+def test_the_strip_colors_look_like_their_names():
+    assert GREEN[1] > max(GREEN[0], GREEN[2])
+    assert min(YELLOW[0], YELLOW[1]) > 2 * YELLOW[2]
+    assert RED[0] > 2 * max(RED[1], RED[2])
+
+
+@pytest.mark.parametrize(
+    "score, text", [(0.7312, "0.731 match"), (0.36, "0.360 borderline")]
+)
+def test_strip_text_has_the_score(score, text):
+    assert logic.strip_text(score) == text
+
+
+def test_strip_text_without_a_face():
+    assert logic.strip_text(-1.0) == "no face"
+
+
+def test_text_fits_a_narrow_image():
+    strip = strip_of(torch.zeros(1, 512, 48, 3), [0.4])
+
+    text = (strip[0] - strip[0, 0, 0]).abs().amax(dim=-1) > 0.3
+    columns = torch.where(text.any(dim=0))[0]
+    assert 0 < columns.min() and columns.max() < 47
+
+
+def test_strip_keeps_the_batch_dtype_and_an_opaque_alpha():
+    images = torch.rand(2, 128, 128, 4, dtype=torch.float64)
+
+    strip = strip_of(images, [0.5, 0.1])
+
+    assert strip.dtype == torch.float64
+    assert strip.shape[0] == 2 and (strip[..., 3] == 1).all()
+    assert not torch.equal(strip[0], strip[1])

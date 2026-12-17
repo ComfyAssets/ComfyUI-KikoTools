@@ -119,6 +119,7 @@ switching, workflow persistence and cleanup. See the retained
 | [🖼️ Image to Multiple Of](#️-image-to-multiple-of) | Adjust dimensions to multiples for compatibility | 🖼️ Resolution |
 | [📉 Image Scale Down By](#-image-scale-down-by) | Scale images down by a factor with quality preservation | 🖼️ Resolution |
 | [🎬 Film Grain](#-film-grain) | Add realistic film grain effects to images | 💾 Images |
+| [🪞 Kiko Likeness Score](#-kiko-likeness-score) | Score how close the face in each image is to reference photos of the person | 💾 Images |
 | [🔤 Embedding Autocomplete](#-embedding-autocomplete) | Smart autocomplete for embeddings, LoRAs, and tags | 🔧 Utils |
 | [🧹 Kiko Purge VRAM](#-kiko-purge-vram) | Free GPU memory between workflow stages: unload models, return the cache, or both | 🛠️ Utils |
 | [📂 Local Image Loader](#-local-image-loader) | Gallery that loads a local image, a folder path, or ordered refs for MiniMax H3 | 💾 Images |
@@ -391,6 +392,31 @@ Add realistic analog film grain effects to generated images.
 - Simulate different film stocks (35mm, 16mm, etc.)
 - Add texture to overly smooth AI renders
 - Match grain from reference photography
+
+#### 🪞 Kiko Likeness Score
+Scores how close the face in each image is to reference photos of a person, the way the Fizgig trainer scores its samples. Use it to pick the best epoch of a character LoRA from a batch by number instead of by eye.
+
+- **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
+- **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
+- **`labels`** (optional): one label per image, each on its own line, used in the report
+- **`annotate`**: adds a strip with the score below each image, so no pixels are hidden and the output is taller than the input
+
+| Score | Verdict | Strip |
+|-------|---------|-------|
+| 0.42 or more | match | green |
+| 0.36 or more | borderline | yellow |
+| below 0.36 | drift | red |
+| -1 | no face found | gray |
+
+The score is the mean cosine similarity of the image's largest face to the reference photos. Even real photos of the same person do not reach 1.0.
+
+**Outputs**: `images`, `scores` (a list with one FLOAT per image), `report` (the images ranked by score, ready for a text-save node) and `best_index` (-1 when no image has a face). Images are counted from 0 in the report, in errors and in `best_index`.
+
+**Models**: two files are downloaded to `models/face_identity/` on first use (about 480 MB), pinned to a revision and checked by SHA-256. If you already have `det_10g.onnx` or `adaface_vit_base_webface4m.safetensors`, copy them there to skip the download.
+
+> ⚠️ **Non-commercial weights.** Both models (InsightFace's SCRFD detector and CVLface's AdaFace) are released for non-commercial research use only. They are not part of this pack, and its MIT license does not cover them.
+
+**Packages**: the node needs OpenCV and onnxruntime in ComfyUI's Python environment. They are only loaded when it runs. If one is missing, the error names it: `pip install opencv-python-headless`, and `pip install onnxruntime-gpu` (or `onnxruntime` without an NVIDIA GPU; do not install both). The detector always runs on the CPU. AdaFace runs on ComfyUI's device and is unloaded after the run.
 
 #### 🎛️ Flux Sampler Params
 FLUX-optimized parameter generator with intelligent batch processing capabilities.
@@ -1073,6 +1099,7 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **Image to Multiple Of** | Adjust image dimensions to multiples for model compatibility | ✅ Complete | [Docs](examples/documentation/image_to_multiple_of.md) |
 | **Image Scale Down By** | Efficiently scale images down by a specified factor | ✅ Complete | [Docs](#-image-scale-down-by) |
 | **Film Grain** | Add realistic analog film grain effects to images | ✅ Complete | [Docs](#-film-grain) |
+| **Kiko Likeness Score** | Score how close the face in each image is to reference photos of the person | ✅ Complete | [Docs](#-kiko-likeness-score) |
 | **Flux Sampler Params** | FLUX-optimized parameter generator with batch support | ✅ Complete | [Docs](examples/documentation/flux_sampler_params.md) |
 | **LoRA Folder Batch** | Batch process multiple LoRAs from folders | ✅ Complete | [Docs](examples/documentation/lora_folder_batch.md) |
 | **Plot Parameters** | Visualize parameter effects with graphs | ✅ Complete | [Docs](examples/documentation/plot_parameters.md) |
@@ -1402,6 +1429,9 @@ MIT License - see [LICENSE](LICENSE) file for details.
 inspired the reusable controls and editor organization. ComfyAssets uses its own
 implementation and styling; no Pixaroma toolkit code or assets are vendored.
 
+
+### Kiko Likeness Score
+The scoring method and the AdaFace network come from Fizgig by Peter Neill (Apache-2.0). The network is [CVLface](https://github.com/mk-minchul/CVLface)'s by Minchul Kim (MIT), and the face detection and alignment are ported from [InsightFace](https://github.com/deepinsight/insightface) (MIT). See [THIRD_PARTY_NOTICES.md](kikotools/tools/likeness_score/THIRD_PARTY_NOTICES.md).
 
 ### xyz-helpers Tools
 The xyz-helpers collection was adapted from [comfyui-essentials-nodes](https://github.com/cubiq/ComfyUI_essentials) by cubiq. The original project is in maintenance-only mode, and we've adopted these essential tools to ensure continued support and compatibility with modern ComfyUI workflows. We're grateful for cubiq's original work and contributions to the ComfyUI community.

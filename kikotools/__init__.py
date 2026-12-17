@@ -25,6 +25,7 @@ from .tools.kiko_film_grain import KikoFilmGrainNode
 from .tools.kiko_purge_vram import KikoPurgeVRAM
 from .tools.kiko_workflow_timer import KikoWorkflowTimerNode
 from .tools.kiko_save_image import KikoSaveImageNode
+from .tools.likeness_score import KikoLikenessScoreNode
 from .tools.local_image_loader import LocalImageLoaderNode
 from .tools.project_file_path import ProjectFilePathNode
 from .tools.model_compare_sheet import ModelCompareSheetNode
@@ -73,6 +74,7 @@ NODE_CLASS_MAPPINGS = {
     "TextInput": TextInputNode,
     "KikoFilmGrain": KikoFilmGrainNode,
     "KikoPurgeVRAM": KikoPurgeVRAM,
+    "KikoLikenessScore": KikoLikenessScoreNode,
     "KikoLocalImageLoader": LocalImageLoaderNode,
     "KikoModelDownloader": ModelDownloaderNode,
     "SamplerSelectHelper": SamplerSelectHelperNode,
@@ -117,6 +119,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "TextInput": "Text Input",
     "KikoFilmGrain": "Film Grain",
     "KikoPurgeVRAM": "Kiko Purge VRAM",
+    "KikoLikenessScore": "Kiko Likeness Score",
     "KikoLocalImageLoader": "Local Image Loader",
     "KikoModelDownloader": "Model Downloader 🌐",
     "SamplerSelectHelper": "Sampler Select Helper",
