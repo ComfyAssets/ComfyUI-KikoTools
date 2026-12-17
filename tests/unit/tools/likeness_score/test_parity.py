@@ -7,8 +7,16 @@ Skipped unless KIKOTOOLS_LIKENESS_PARITY names a local JSON file:
      "samples": [{"path": "b.png", "crop": "b.npy", "score": 0.61}, ...]}
 
 Crops are 112x112x3 RGB uint8 arrays from InsightFace's norm_crop. A sample in which
-Fizgig finds no face has null for both its score and its crop. Run it with ComfyUI's
-own Python, whose OpenCV and onnxruntime are the ones the node uses.
+Fizgig finds no face has null for both its score and its crop.
+
+The file can hold a style set as well, or instead:
+
+    {"style": {"dinov2": ".../model.safetensors",
+               "references": [{"path": "a.png"}, ...],
+               "samples": [{"path": "b.png", "style": 0.97}, ...]}}
+
+The references must have one size, as in an IMAGE batch. Run it with ComfyUI's own
+Python, whose OpenCV, onnxruntime and transformers are the ones the node uses.
 """
 
 import json
@@ -20,7 +28,7 @@ import pytest
 import torch
 from PIL import Image
 
-from kikotools.tools.likeness_score import logic
+from kikotools.tools.likeness_score import logic, style
 
 VARIABLE = "KIKOTOOLS_LIKENESS_PARITY"
 MAX_SCORE_DIFFERENCE = 0.01
@@ -32,9 +40,23 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture(scope="module")
-def recorded():
+def parity_file():
     path = Path(os.environ[VARIABLE])
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def recorded(parity_file):
+    if "references" not in parity_file:
+        pytest.skip("The file has no likeness set")
+    return parity_file
+
+
+@pytest.fixture(scope="module")
+def recorded_style(parity_file):
+    if "style" not in parity_file:
+        pytest.skip("The file has no style set")
+    return parity_file["style"]
 
 
 def load(entry):
@@ -77,4 +99,18 @@ def test_scores_match_fizgig(recorded):
     assert [s == logic.NO_FACE for s in scores] == [
         s == logic.NO_FACE for s in expected
     ]
+    assert scores == pytest.approx(expected, abs=MAX_SCORE_DIFFERENCE, rel=0)
+
+
+def test_style_scores_match_fizgig(recorded_style):
+    samples = recorded_style["samples"]
+    batch = torch.stack([load(entry) for entry in recorded_style["references"]])
+
+    scores = style.score_style(
+        batch, [load(entry) for entry in samples], recorded_style["dinov2"]
+    )
+
+    expected = [sample["style"] for sample in samples]
+    for number, (want, got) in enumerate(zip(expected, scores), start=1):
+        print(f"sample {number}: Fizgig {want:.4f}, node {got:.4f}, {got - want:+.4f}")
     assert scores == pytest.approx(expected, abs=MAX_SCORE_DIFFERENCE, rel=0)
