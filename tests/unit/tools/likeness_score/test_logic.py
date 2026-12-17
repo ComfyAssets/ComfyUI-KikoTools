@@ -191,6 +191,24 @@ def test_best_index(scores, index):
     assert logic.best_index(scores) == index
 
 
+# --- percentages ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "score, percent",
+    [
+        (0.762, 76),
+        (0.125, 13),  # Python's round() gives 12
+        (0.765, 77),
+        (0.0, 0),
+        (1.0, 100),
+        (-0.0188, -2),
+    ],
+)
+def test_percentages_round_half_up(score, percent):
+    assert logic.percentage(score) == f"{percent}%"
+
+
 # --- labels -----------------------------------------------------------------
 
 
@@ -223,12 +241,12 @@ def test_report_ranks_the_images():
 
     assert report == (
         "Likeness score: 4 images against 3 reference photos\n"
-        "Thresholds: match 0.42 or more, borderline 0.36 or more, drift below\n"
+        "Thresholds: match 42% or more, borderline 36% or more, drift below\n"
         "\n"
-        "1. 0.7312  match       third\n"
-        "2. 0.4000  borderline  first\n"
-        "3. 0.1000  drift       fourth\n"
-        "-  no face             second\n"
+        "1.  73%  match       third\n"
+        "2.  40%  borderline  first\n"
+        "3.  10%  drift       fourth\n"
+        "-  no face           second\n"
     )
 
 
@@ -279,11 +297,8 @@ def test_the_strip_colors_look_like_their_names():
     assert RED[0] > 2 * max(RED[1], RED[2])
 
 
-@pytest.mark.parametrize(
-    "score, text", [(0.7312, "0.731 match"), (0.36, "0.360 borderline")]
-)
-def test_strip_text_has_the_score(score, text):
-    assert logic.strip_text(score) == text
+def test_strip_text_has_the_score_as_a_percentage():
+    assert logic.strip_text(0.762) == "likeness 76%"
 
 
 def test_strip_text_without_a_face():

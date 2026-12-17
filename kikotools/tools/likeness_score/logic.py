@@ -5,6 +5,7 @@ THIRD_PARTY_NOTICES.md): the mean cosine similarity of an image's largest face t
 the reference photos, with the cut-offs measured for AdaFace.
 """
 
+import math
 from typing import Any, Iterable, List, Optional, Sequence
 
 import numpy as np
@@ -119,6 +120,11 @@ def best_index(scores: Sequence[float]) -> int:
     return max(range(len(scores)), key=lambda i: scores[i])
 
 
+def percentage(score: float) -> str:
+    """The score as Fizgig's gallery shows it: a whole percentage, rounded half up."""
+    return f"{math.floor(score * 100 + 0.5)}%"
+
+
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" + ("" if number == 1 else "s")
 
@@ -146,8 +152,8 @@ def build_report(
     lines = [
         f"Likeness score: {_count(len(scores), 'image')} against "
         f"{_count(reference_count, 'reference photo')}",
-        f"Thresholds: match {MATCH} or more, borderline {BORDERLINE} or more, "
-        "drift below",
+        f"Thresholds: match {percentage(MATCH)} or more, borderline "
+        f"{percentage(BORDERLINE)} or more, drift below",
         "",
     ]
     rank_width = len(str(len(scores))) + 2
@@ -157,14 +163,13 @@ def build_report(
         if scores[i] == NO_FACE:
             place, result = "-", kind
         else:
-            place, result = f"{rank}.", f"{scores[i]:.4f}  {kind}"
-        lines.append(f"{place:<{rank_width}}{result:<18}  {names[i]}")
+            place, result = f"{rank}.", f"{percentage(scores[i]):>4}  {kind}"
+        lines.append(f"{place:<{rank_width}}{result:<16}  {names[i]}")
     return "\n".join(lines) + "\n"
 
 
 def strip_text(score: float) -> str:
-    kind = verdict(score)
-    return kind if score == NO_FACE else f"{score:.3f} {kind}"
+    return verdict(score) if score == NO_FACE else f"likeness {percentage(score)}"
 
 
 def _draw_strip(score: float, width: int, height: int) -> np.ndarray:

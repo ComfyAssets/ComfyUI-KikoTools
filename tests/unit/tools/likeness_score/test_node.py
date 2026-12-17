@@ -70,7 +70,7 @@ def test_scores_a_batch(scored):
     )
     assert out.shape[0] == 3 and out.shape[1] > 64
     assert scores == [0.2, 0.6, -1.0]
-    assert "1. 0.6000  match       b" in report
+    assert "1.  60%  match       b" in report
     assert "2 reference photos" in report
     assert best == 1
 
