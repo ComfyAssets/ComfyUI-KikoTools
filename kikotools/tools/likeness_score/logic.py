@@ -138,6 +138,11 @@ def percentage(score: float) -> str:
     return f"{math.floor(score * 100 + 0.5)}%"
 
 
+def likeness_percentage(score: float) -> str:
+    """Fizgig saves a likeness with four decimals, and shows what it saved."""
+    return percentage(round(score, 4))
+
+
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" + ("" if number == 1 else "s")
 
@@ -195,14 +200,16 @@ def build_report(
         if scores[i] == NO_FACE:
             place, result = "-", kind
         else:
-            place, result = f"{rank}.", f"{percentage(scores[i]):>4}  {kind}"
+            place, result = f"{rank}.", f"{likeness_percentage(scores[i]):>4}  {kind}"
         look = "" if style is None else f"style {percentage(style[i]):>4}  "
         lines.append(f"{place:<{rank_width}}{result:<16}  {look}{names[i]}")
     return "\n".join(lines) + "\n"
 
 
 def strip_text(score: float) -> str:
-    return verdict(score) if score == NO_FACE else f"likeness {percentage(score)}"
+    if score == NO_FACE:
+        return verdict(score)
+    return f"likeness {likeness_percentage(score)}"
 
 
 def style_text(score: float) -> str:

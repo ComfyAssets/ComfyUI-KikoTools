@@ -232,6 +232,23 @@ def test_percentages_round_half_up(score, percent):
     assert logic.percentage(score) == f"{percent}%"
 
 
+@pytest.mark.parametrize(
+    "score, percent", [(0.42494, 42), (0.42496, 43), (0.42499, 43), (0.425, 43)]
+)
+def test_the_likeness_is_rounded_to_four_places_before_the_percentage(score, percent):
+    # Fizgig saves four places, and its gallery rounds what was saved.
+    report = logic.build_report(["only"], [score], reference_count=1)
+
+    assert logic.strip_text(score) == f"likeness {percent}%"
+    assert f"1.  {percent}%  match" in report
+
+
+def test_the_four_places_do_not_change_the_verdict_or_the_ranking():
+    report = logic.build_report(["a", "b"], [0.41998, 0.41999], reference_count=1)
+
+    assert report.endswith("1.  42%  borderline  b\n2.  42%  borderline  a\n")
+
+
 # --- labels -----------------------------------------------------------------
 
 
