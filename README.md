@@ -423,7 +423,7 @@ An image that arrives with transparency is laid on white before it is scored, li
 
 The loader scales and crops every picture to the size of the first one. With pictures of different shapes the score can differ from Fizgig's, which reads each file as it is.
 
-**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The two lists hold 0-1 values; the strip and the report show percentages. Images are counted from 0 in the report, in errors and in `best_index`.
+**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
 
 **Models**: the files are downloaded to `models/face_identity/` when they are first needed, pinned to a revision and checked by SHA-256.
 

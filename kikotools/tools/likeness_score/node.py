@@ -103,7 +103,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
     OUTPUT_IS_LIST = (False, True, False, False, True)
     OUTPUT_TOOLTIPS = (
         "The input images, each with its score strip when annotate is on",
-        "One likeness score per image, 0-1, as a list; -1 for an image without a face",
+        "One likeness score per image, as a list: a cosine similarity, at most 1 and "
+        "slightly below 0 for some strangers; -1 for an image without a face",
         "The images ranked by likeness, with the scores in percent",
         "Index of the image with the best likeness, from 0; -1 when no image has a face",
         "One style score per image, 0-1, as a list; -1 without a style_reference",

@@ -72,6 +72,16 @@ def test_inputs_and_outputs():
     assert len(KikoLikenessScoreNode.OUTPUT_TOOLTIPS) == 5
 
 
+def test_only_the_style_scores_are_said_to_be_0_to_1():
+    tooltips = dict(
+        zip(KikoLikenessScoreNode.RETURN_NAMES, KikoLikenessScoreNode.OUTPUT_TOOLTIPS)
+    )
+
+    assert "0-1" in tooltips["style_scores"]
+    assert "0-1" not in tooltips["scores"]
+    assert "below 0" in tooltips["scores"]
+
+
 def test_description_says_the_weights_are_non_commercial():
     assert "non-commercial" in KikoLikenessScoreNode.DESCRIPTION
 

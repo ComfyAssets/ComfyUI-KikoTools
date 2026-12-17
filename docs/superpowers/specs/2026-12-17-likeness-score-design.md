@@ -50,7 +50,7 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
 - Each reference photo is embedded once per run.
 - A reference without a detectable face fails with an error that names its index. The score is meaningless without it.
 - The score is the mean cosine similarity of the L2-normalized embeddings, using the largest face in each image. That is Fizgig's method.
-- The outputs `scores` and `style_scores` stay 0-1, as in Fizgig's files. Only the strip and the report use percentages.
+- The outputs keep the scale of Fizgig's files: `scores` are cosine similarities, at most 1 and slightly below 0 for some strangers, and `style_scores` are 0-1. Only the strip and the report use percentages.
 - The shown likeness is rounded to four decimals before it becomes a percentage, because Fizgig saves four and its gallery rounds what was saved. The `scores` output, the verdict and the ranking use the exact value.
 - A picture with transparency is laid on white before either score, as in Fizgig, so colors hidden under transparent pixels do not count. The annotated output keeps its own alpha.
 - The report ranks by likeness and shows both percentages, and says how many style pictures were used. In a test on one training set, 3 to 8 style pictures read about 19 points lower than the full set and ranked the images differently; 32 read about 3 points lower. With fewer than 32 the report says that the style score reads low.
