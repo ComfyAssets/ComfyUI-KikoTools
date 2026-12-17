@@ -23,8 +23,24 @@ These changes follow the Comfy Registry security review.
   reverse proxy must pass on `Host` or send `X-Forwarded-Host`, and a script must
   send an `Origin` header.
 
+### Added
+
+- Kiko Likeness Score: a `face` option for pictures with several people. With
+  `best match` every face that is found in an image is scored and the highest
+  score counts, whatever the size of the face. The default, `largest`, scores the
+  largest face as before, like Fizgig. The two are not comparable: `best match`
+  gives the same or a higher score.
+- Kiko Likeness Score: with `annotate` on, the image with the best likeness gets
+  a gold outline around its whole tile. It stays inside the tile, so sizes do not
+  change, and covers about 1% of the image's shorter side.
+- Kiko Likeness Score: a `best_from` input. Images before it are still scored and
+  reported, but cannot be the best one. Set it to 1 when image 0 is a real photo.
+  The default of 0 gives the same `best_index` as before.
+
 ### Changed
 
+- Kiko Likeness Score: the report marks the best image, and the images that
+  `best_from` leaves out.
 - Local Image Loader: the *Saved paths* list and its buttons are gone. The menu
   now shows the allowed folders, and the panel says where to add one. The path
   field only suggests folders inside them.

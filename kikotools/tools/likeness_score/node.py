@@ -19,6 +19,9 @@ from .style import score_style
 
 LIKENESS_PACKAGES = ("cv2", "onnxruntime")
 STYLE_PACKAGES = ("transformers",)
+LARGEST = "largest"
+BEST_MATCH = "best match"
+FACE_CHOICES = (LARGEST, BEST_MATCH)
 
 
 def require_images(**batches: torch.Tensor) -> None:
@@ -36,6 +39,23 @@ def require_picked(**batches: torch.Tensor) -> None:
                 f"'{name}' is a 1x1 image, which is what the Local Image Loader "
                 "gives when nothing is picked. Pick images in the loader."
             )
+
+
+def require_face_choice(face: str) -> None:
+    """Refuse a value that is not in the dropdown."""
+    if face not in FACE_CHOICES:
+        choices = ", ".join(map(repr, FACE_CHOICES))
+        raise ValueError(f"'face' is {face!r}. It must be one of {choices}.")
+
+
+def require_best_from(best_from: int, count: int) -> None:
+    """Refuse a value that leaves no image to be the best."""
+    if not 0 <= best_from < count:
+        images = "1 image" if count == 1 else f"{count} images"
+        raise ValueError(
+            f"'best_from' is {best_from}, but there are {images} to score, counted "
+            f"from 0. It can be 0 to {count - 1}."
+        )
 
 
 class KikoLikenessScoreNode(ComfyAssetsBaseNode):
@@ -71,7 +91,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                             "Add a strip with the score in percent below each "
                             "image: green for a match, yellow for borderline, red "
                             "for drift, gray for no face. The style score gets the "
-                            "right half of the strip."
+                            "right half of the strip. The best image also gets a "
+                            "gold outline, which covers a thin edge of it."
                         ),
                     },
                 ),
@@ -95,6 +116,37 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         )
                     },
                 ),
+                # A new widget goes last, so the widget values in saved workflows
+                # keep their places.
+                "face": (
+                    list(FACE_CHOICES),
+                    {
+                        "default": LARGEST,
+                        "tooltip": (
+                            "Which face of an image is scored. largest: the biggest "
+                            "one, as Fizgig does. best match: the one most like the "
+                            "references; use it for pictures with several people. "
+                            "It gives the same or a higher score than largest, and "
+                            "can flatter an image where a stranger happens to look "
+                            "more like the person. It is not Fizgig's number, so do "
+                            "not compare the two."
+                        ),
+                    },
+                ),
+                "best_from": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "tooltip": (
+                            "The first image, counted from 0, that can be the best "
+                            "one, for best_index and the gold outline. Images "
+                            "before it are still scored and reported. "
+                            "Set it to 1 when image 0 is a real photo, which would "
+                            "win otherwise."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -102,11 +154,13 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
     RETURN_NAMES = ("images", "scores", "report", "best_index", "style_scores")
     OUTPUT_IS_LIST = (False, True, False, False, True)
     OUTPUT_TOOLTIPS = (
-        "The input images, each with its score strip when annotate is on",
+        "The input images; when annotate is on, each with its score strip and the best "
+        "one with a gold outline",
         "One likeness score per image, as a list: a cosine similarity, at most 1 and "
         "slightly below 0 for some strangers; -1 for an image without a face",
-        "The images ranked by likeness, with the scores in percent",
-        "Index of the image with the best likeness, from 0; -1 when no image has a face",
+        "The images ranked by likeness, with the scores in percent and the best marked",
+        "Index of the image with the best likeness, counted from 0 over all images; -1 "
+        "when no image that counts for best_from has a face",
         "One style score per image, 0-1, as a list; -1 without a style_reference",
     )
     FUNCTION = "score"
@@ -129,7 +183,11 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         annotate: bool,
         labels: Optional[str] = None,
         style_reference: Optional[torch.Tensor] = None,
+        face: str = LARGEST,
+        best_from: int = 0,
     ) -> Tuple[torch.Tensor, List[float], str, int, List[float]]:
+        require_face_choice(face)
+        best_match = face == BEST_MATCH
         picked = {"reference": reference}
         packages, models = list(LIKENESS_PACKAGES), [DETECTOR, ADAFACE]
         if style_reference is not None:
@@ -138,18 +196,28 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             models.append(DINOV2)
         require_images(images=images, **picked)
         require_picked(**picked)
+        require_best_from(best_from, images.shape[0])
         names = image_names(labels, images.shape[0])
         for module in packages:
             require(module)
         detector, adaface, *dinov2 = [ensure_model(model) for model in models]
 
-        scores = score_images(reference, images, detector, adaface)
+        scores = score_images(reference, images, detector, adaface, best_match)
         style, style_count = None, 0
         if style_reference is not None:
             # After AdaFace has left the device, so the two are never there together.
             style = score_style(style_reference, images, dinov2[0])
             style_count = style_reference.shape[0]
-        report = build_report(names, scores, reference.shape[0], style, style_count)
-        annotated = add_strips(images, scores, style) if annotate else images
+        best = best_index(scores, best_from)
+        report = build_report(
+            names,
+            scores,
+            reference.shape[0],
+            style,
+            style_count,
+            best_match,
+            best_from,
+        )
+        annotated = add_strips(images, scores, style, best) if annotate else images
         style_scores = [NO_STYLE] * len(scores) if style is None else style
-        return annotated, scores, report, best_index(scores), style_scores
+        return annotated, scores, report, best, style_scores
