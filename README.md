@@ -593,7 +593,7 @@ D:\Datasets
 D:\My Pictures\training
 ```
 
-- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included.
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
 - Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
 - Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
 - A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
@@ -611,7 +611,8 @@ A gallery in the node for picking an image from a local folder and loading it in
 - **`info` output.** JSON with the image's file name, width, height, color mode and format. It also holds the prompt and workflow when ComfyUI saved them in the PNG, and the A1111 `parameters` text when there is one.
 - **`folder` output.** The path of the folder the gallery shows, so you can pick a folder by browsing to it.
 - **Refs for MiniMax H3.** Ctrl-click (Cmd-click on a Mac) images to pick them in order. Each picked image shows its number, and the `Refs: N` bar has a *Clear refs* button. A plain click still selects the single `image` output.
-- **`refs` output.** The picked images, in pick order, for the `refs_bundle` input of Create H3 RefMod in ComfyUI-MiniMaxH3Mod. It takes images only, up to 256. The workflow saves the picks.
+- **`refs` output.** The picked images, in pick order, for the `refs_bundle` input of Create H3 RefMod in ComfyUI-MiniMaxH3Mod. It takes images only, up to 256.
+- **Saved picks.** The workflow saves the picked image and the refs. When a pick is not in an allowed folder, the panel says so and the run stops. Allow the folder and click ↻, or use *Clear image* or *Clear refs*.
 - **Ref size.** The first pick sets the size. The node scales each other pick to cover that size and crops the center, the same rule Create H3 RefMod uses.
 - **`refs_preview` output.** The same images as one IMAGE batch, so you can see what Create H3 RefMod will encode. It shares memory with `refs`, so connecting it costs no extra memory.
 

@@ -11,7 +11,8 @@ These changes follow the Comfy Registry security review.
   ComfyUI's input and output folders are always allowed. The Local Image Loader,
   Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model
   Recommended Settings all use this list, and the last three also ComfyUI's model
-  folders. Network shares and mapped network drives are not accepted, also when
+  folders. A linked subfolder of a model folder has to be listed too when it is
+  used by its full path. Network shares and mapped network drives are not accepted, also when
   ComfyUI's own input or output folder is on one. Saving there still works.
 - Model Downloader: downloads only connect to public internet addresses, also
   after a redirect. Addresses on your own network are refused. File names that
@@ -26,9 +27,12 @@ These changes follow the Comfy Registry security review.
 
 - Local Image Loader: the *Saved paths* list and its buttons are gone. The menu
   now shows the allowed folders, and the panel says where to add one. The path
-  field only suggests folders inside them. A run with a picked image or folder
-  that is not allowed stops with a message that says what to do, instead of
-  giving an empty image.
+  field only suggests folders inside them.
+- Local Image Loader: the workflow now saves the picked image, as it already did
+  with the refs. Saved picks that are not in an allowed folder stay in the
+  workflow: the panel says why they are not loaded, the run stops with the same
+  message, and ↻ loads them once the folder is allowed. *Clear image* and *Clear
+  refs* give them up. A new node starts without a picked image.
 - Batch Prompts: a file name is looked up in ComfyUI's input folder and can't
   lead out of it. A full path needs an allowed folder. The folder ComfyUI was
   started from is no longer searched.
@@ -41,7 +45,8 @@ These changes follow the Comfy Registry security review.
 2. Open the file in a text editor and delete the `#` in front of each folder you
    want to keep using. Add the folders you use by full path in the other nodes.
    One per line, for example `/home/me/datasets` or `D:\Datasets`.
-3. Save the file and click ↻ in the Local Image Loader. No restart is needed.
+3. Save the file and click ↻ in the Local Image Loader. The folders and the saved
+   picks of the workflow load again. No restart is needed.
 
 ## 1.12.0
 
