@@ -408,7 +408,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 | below 0.36 | drift | red |
 | -1 | no face found | gray |
 
-The score is the mean cosine similarity of the image's largest face to the reference photos. Even real photos of the same person do not reach 1.0.
+The score is the mean cosine similarity of the image's largest face to the reference photos. Different photos of the same person do not reach 1.0, even real ones.
 
 **Outputs**: `images`, `scores` (a list with one FLOAT per image), `report` (the images ranked by score, ready for a text-save node) and `best_index` (-1 when no image has a face). Images are counted from 0 in the report, in errors and in `best_index`.
 
