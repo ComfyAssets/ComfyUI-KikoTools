@@ -2,6 +2,7 @@
 
 import sys
 import types
+import weakref
 
 import pytest
 import torch
@@ -28,20 +29,41 @@ class FakeModel:
         self.name, self.patches = name, list(patches)
 
 
+class FakeState:
+    """A per-sample ModelState: it holds the model until it is released."""
+
+    def __init__(self, model):
+        self.sentinel = model
+
+    def release(self):
+        self.sentinel = None
+
+
 class FakeComfy:
     """comfy.utils, comfy.sd, comfy.model_management, nodes and nodes_slg."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch, legacy=False):
         self.calls = []
         self.fail = {}  # step -> exception
         self.interrupt_at = None
         self.shapes = {}
         self.sizes = {}
+        self.loaded = ["vae"]  # what current_loaded_models holds, by name
+        self.ephemeral = []  # comfy.model_management.EPHEMERAL_MODELS
+        self.models = []  # a weak reference to every model made
+        self.alive_at_load = []  # models of earlier files still alive, per load
+        self.held_at_load = []  # unreleased states, per load
         mm = types.ModuleType("comfy.model_management")
+        self.mm = mm
         mm.InterruptProcessingException = Interrupted
         mm.throw_exception_if_processing_interrupted = self.check
-        for name in ("unload_all_models", "cleanup_models", "soft_empty_cache"):
+        for name in ("cleanup_models", "soft_empty_cache"):
             setattr(mm, name, lambda n=name: self.calls.append((n,)))
+        mm.unload_all_models = self.unload_all_models
+        mm.register_ephemeral_model = self.ephemeral.append
+        if not legacy:
+            mm.unload_model_and_clones = self.unload_model_and_clones
+            mm.cleanup_ephemeral_models = self.cleanup_ephemeral_models
         utils = types.ModuleType("comfy.utils")
         utils.load_torch_file = self.load_torch_file
         sd = types.ModuleType("comfy.sd")
@@ -76,10 +98,33 @@ class FakeComfy:
         if self.interrupt_at is not None and loads >= self.interrupt_at:
             raise Interrupted()
 
+    def _model(self, name, patches=()):
+        model = FakeModel(name, patches)
+        self.models.append(weakref.ref(model))
+        return model
+
+    def unload_all_models(self):
+        self.calls.append(("unload_all_models",))
+        self.loaded.clear()
+
+    def unload_model_and_clones(
+        self, model, unload_additional_models=True, all_devices=False
+    ):
+        self.calls.append(("unload_model_and_clones", model.name, all_devices))
+        self.loaded[:] = [name for name in self.loaded if name != model.name]
+
+    def cleanup_ephemeral_models(self):
+        self.calls.append(("cleanup_ephemeral_models",))
+        while self.ephemeral:
+            self.ephemeral.pop().release()
+
     def load_diffusion_model(self, path, model_options=None):
         self.calls.append(("load", path, model_options))
+        alive = [ref() for ref in self.models if ref() is not None]
+        self.alive_at_load.append([model.name for model in alive])
+        self.held_at_load.append([s for s in self.ephemeral if s.sentinel is not None])
         self._maybe_fail("load")
-        return FakeModel(path)
+        return self._model(path)
 
     def load_torch_file(self, path, safe_load=False, return_metadata=False):
         self.calls.append(("lora file", path, safe_load, return_metadata))
@@ -87,7 +132,7 @@ class FakeComfy:
 
     def load_lora_for_models(self, model, clip, lora, strength, strength_clip, **kw):
         self.calls.append(("lora", model.name, clip, strength, strength_clip, kw))
-        return FakeModel(model.name, model.patches + [lora["lora"]]), None
+        return self._model(model.name, model.patches + [lora["lora"]]), None
 
     def slg(
         self, model, start_percent, end_percent, double_layers="", single_layers=""
@@ -103,7 +148,7 @@ class FakeComfy:
             )
         )
         return types.SimpleNamespace(
-            result=(FakeModel(model.name, model.patches + ["slg"]),)
+            result=(self._model(model.name, model.patches + ["slg"]),)
         )
 
     def common_ksampler(self, model, seed, steps, cfg, sampler, scheduler, *rest, **kw):
@@ -122,6 +167,9 @@ class FakeComfy:
             )
         )
         self._maybe_fail("sample")
+        if model.name not in self.loaded:
+            self.loaded.append(model.name)
+        self.mm.register_ephemeral_model(FakeState(model))
         return ({"samples": (model.name, rest[0])},)
 
     def decode(self, vae, latent):
@@ -185,7 +233,12 @@ class TestModelOptions:
 class TestOrder:
     def test_one_load_per_model_for_all_prompts_then_unload(self, comfy_fakes):
         render_models(PLANS, inputs(positives=("P1", "P2", None, "P4")))
-        unload = ["unload_all_models", "cleanup_models", "soft_empty_cache"]
+        unload = [
+            "cleanup_ephemeral_models",
+            "unload_all_models",
+            "cleanup_models",
+            "soft_empty_cache",
+        ]
         per_model = ["load"] + ["sample", "decode"] * 3 + unload
         assert comfy_fakes.names() == per_model * 2
         loads = [call[1] for call in comfy_fakes.calls if call[0] == "load"]
@@ -273,6 +326,30 @@ class TestOutputs:
         with pytest.raises(ValueError, match="batch size 1, not 2"):
             render_models(PLANS, inputs(latent=latent))
         assert comfy_fakes.calls == []
+
+
+class TestEphemeralStates:
+    def test_released_after_each_model_before_the_next_load(self, comfy_fakes):
+        render_models(PLANS, inputs(positives=("P1", "P2", None, None)))
+        assert comfy_fakes.held_at_load == [[], []]
+        assert comfy_fakes.ephemeral == []
+
+    def test_released_before_unloading(self, comfy_fakes):
+        render_models(PLANS[:1], inputs())
+        names = comfy_fakes.names()
+        assert names.index("cleanup_ephemeral_models") > names.index("decode")
+        assert names.index("cleanup_ephemeral_models") < names.index("cleanup_models")
+
+    def test_released_when_sampling_fails(self, comfy_fakes):
+        comfy_fakes.fail["sample"] = OSError("bad")
+        with pytest.raises(RuntimeError):
+            render_models(PLANS, inputs())
+        assert "cleanup_ephemeral_models" in comfy_fakes.names()
+
+    def test_an_older_comfy_without_them_still_runs(self, monkeypatch):
+        fakes = FakeComfy(monkeypatch, legacy=True)
+        render_models(PLANS, inputs())
+        assert "cleanup_ephemeral_models" not in fakes.names()
 
 
 class TestErrors:

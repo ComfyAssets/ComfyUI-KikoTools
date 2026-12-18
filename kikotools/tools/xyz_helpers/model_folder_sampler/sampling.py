@@ -177,8 +177,20 @@ def _render(
             f"Model Folder Sampler: '{plan.file.name}' failed: {error}"
         ) from error
     finally:
+        _release_states(comfy)
         del model
         _unload(comfy)
+
+
+def _release_states(comfy: _Comfy) -> None:
+    """Release the per-sample model states core sampling registered.
+
+    Core keeps them until the node ends, and they can hold the model, so a
+    sweep would pile one up per sample. Older ComfyUI has none to release.
+    """
+    cleanup = getattr(comfy.model_management, "cleanup_ephemeral_models", None)
+    if cleanup is not None:
+        cleanup()
 
 
 def _unload(comfy: _Comfy) -> None:
