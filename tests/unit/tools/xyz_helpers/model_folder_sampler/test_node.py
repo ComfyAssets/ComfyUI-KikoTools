@@ -12,7 +12,7 @@ from kikotools.tools.model_settings import node as settings_node
 from kikotools.tools.xyz_helpers.model_folder_sampler import KikoModelFolderSamplerNode
 from kikotools.tools.xyz_helpers.model_folder_sampler import node as node_module
 
-from .test_sampling import FakeComfy
+from .test_sampling import FakeComfy, tile_values
 
 NODE = KikoModelFolderSamplerNode
 REQUIRED = [
@@ -250,7 +250,10 @@ class TestSample:
         out = run(positive_2="P2", steps=4)
         assert out[0].shape == (2, 8, 8, 3) and out[2].shape == (2, 8, 8, 3)
         assert out[1] == out[3]
+        assert [line.split(" ")[0] for line in out[1].splitlines()] == ["m-2", "m-10"]
         assert out[1].splitlines()[0] == "m-2 (4 steps, cfg 2.5, euler/simple)"
+        assert tile_values(out[0]) == [201, 1001]
+        assert tile_values(out[2]) == [202, 1002]
         assert isinstance(out[4], Blocker) and out[8] == 2
         assert fakes.names().count("load") == 2
 

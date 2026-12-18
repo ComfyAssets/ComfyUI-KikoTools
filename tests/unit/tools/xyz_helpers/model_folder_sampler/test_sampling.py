@@ -1,5 +1,7 @@
 """The sampling loop, with the comfy modules replaced by recording fakes."""
 
+import os
+import re
 import sys
 import types
 import weakref
@@ -27,6 +29,23 @@ class Interrupted(BaseException):
 class FakeModel:
     def __init__(self, name, patches=()):
         self.name, self.patches = name, list(patches)
+
+
+def tile_value(model_path, positive):
+    """What the fake decodes to: model code * 100 + prompt number.
+
+    The model code is the file stem's number (m-10 -> 10) or its letter's
+    place (a -> 1), the prompt number that of "P3" -> 3.
+    """
+    stem = os.path.basename(model_path).split(".")[0]
+    digits = re.sub(r"\D", "", stem)
+    model = int(digits) if digits else ord(stem[0]) - ord("a") + 1
+    return model * 100 + int(positive[1:])
+
+
+def tile_values(batch):
+    """The value of each tile in an IMAGE batch, in batch order."""
+    return [int(tile[0, 0, 0]) for tile in batch]
 
 
 class FakeState:
@@ -179,7 +198,7 @@ class FakeComfy:
         self.calls.append(("decode", key))
         height, width = self.sizes.get(key[0], (8, 8))
         shape = self.shapes.get(key, (1, height, width, 3))
-        return (torch.zeros(shape),)
+        return (torch.full(shape, float(tile_value(*key))),)
 
     def names(self):
         return [call[0] for call in self.calls]
@@ -213,6 +232,7 @@ def inputs(positives=("P1", None, None, None), lora=None, skip=("", ""), **kw):
 
 
 PLANS = [plan("a", steps=4, cfg=2.0, sampler="er_sde", scheduler="beta"), plan("b")]
+THREE = [plan("a"), plan("b"), plan("c")]
 
 
 class TestModelOptions:
@@ -307,6 +327,12 @@ class TestOutputs:
         out = render_models(PLANS, inputs(positives=("P1", None, "P3", None)))
         assert out[1] is None and out[3] is None
         assert out[0].shape == (2, 8, 8, 3) and out[2].shape == (2, 8, 8, 3)
+
+    def test_each_batch_holds_its_prompt_in_model_order(self, comfy_fakes):
+        out = render_models(THREE, inputs(positives=("P1", None, "P3", "P4")))
+        assert tile_values(out[0]) == [101, 201, 301]
+        assert tile_values(out[2]) == [103, 203, 303]
+        assert tile_values(out[3]) == [104, 204, 304]
 
     def test_a_tile_that_is_not_one_image_names_model_and_prompt(self, comfy_fakes):
         comfy_fakes.shapes[("/k/b.safetensors", "P2")] = (2, 8, 8, 3)
