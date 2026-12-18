@@ -27,16 +27,19 @@
 
 ### Fixed
 
-- LoRA Folder Batch: with its folder or a pattern connected to another node,
-  new or changed LoRAs in the folder were missed and the last listing was reused.
-  The node now runs every time when one of those inputs is linked.
+- LoRA Folder Batch: with its folder connected to another node, new or changed
+  LoRAs in the folder were missed and the last listing was reused. A linked
+  folder now reruns the node every time. A linked pattern counts as no filter
+  for this check, so any new or changed LoRA in the folder reruns the node.
 - Flux Sampler Params: a seed connected from another node was taken as fixed, so
   a random seed string could reuse the last result. A linked seed now reruns.
-- Project File Path: with `date_folder` connected to another node, the date
-  folder did not move on to a new day. It now does, as with the widget on.
-- Character Hint: with the age or a trait connected to another node, an edited
-  options file was missed until another input changed. The node now runs every
-  time when one of those is linked.
+- Project File Path: with `date_folder` connected to another node and the
+  connected value true, the date folder did not move on to a new day. It now
+  does, as with the widget on.
+- Character Hint: with a trait connected to another node, an edit in the
+  options file to the phrase that trait selects could be missed until another
+  input changed. With a trait linked, any phrase edit in the options file now
+  reruns the node; a linked age or trait does not rerun it otherwise.
 
 ## 1.13.0
 
