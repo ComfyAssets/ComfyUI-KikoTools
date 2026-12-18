@@ -424,6 +424,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
 - **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
 - **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count
+- **`show_labels`** (optional, off by default): with `annotate` on, puts each image's label (or "image N" without `labels`) on a dark band above it, as tall as the score strip. A long label is made smaller, then cut with "…". The gold outline goes around the band too
 
 | Likeness | Verdict | Strip |
 |----------|---------|-------|

@@ -40,6 +40,10 @@ MIN_STRIP_HEIGHT = 16
 TEXT_SHARE = 0.65  # of the strip's height
 MAX_TEXT_SHARE = 0.85  # of the height that an outline leaves free
 MIN_FONT_SIZE = 4
+LABEL_BAND = (16, 16, 16)  # near black, as the label of KJNodes' AddLabel
+LABEL_INK = (240, 240, 240)
+TEXT_ROOM = 0.9  # of the width, for the text on a strip or a label band
+ELLIPSIS = "…"
 
 GOLD = (218, 150, 20)  # more orange than the yellow of a borderline strip
 OUTLINE_INNER_EDGE = (20, 14, 0)
@@ -298,12 +302,40 @@ def _draw_label(
     draw = ImageDraw.Draw(bar)
     size = max(MIN_FONT_SIZE, min(text_size, int(height * MAX_TEXT_SHARE)))
     font = ImageFont.load_default(size=size)
-    while size > MIN_FONT_SIZE and draw.textlength(text, font=font) > width * 0.9:
+    while size > MIN_FONT_SIZE and draw.textlength(text, font=font) > width * TEXT_ROOM:
         size -= 1
         font = ImageFont.load_default(size=size)
     ink = (0, 0, 0) if kind in DARK_TEXT_ON else (255, 255, 255)
     draw.text((width / 2, height / 2), text, fill=ink, font=font, anchor="mm")
     return np.array(bar)
+
+
+def fit_text(text: str, width: float, size: int) -> Tuple[str, Any]:
+    """The text and a font that fit the width: smaller first, then cut with "…"."""
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    size = max(MIN_FONT_SIZE, size)
+    font = ImageFont.load_default(size=size)
+    while size > MIN_FONT_SIZE and measure.textlength(text, font=font) > width:
+        size -= 1
+        font = ImageFont.load_default(size=size)
+    if measure.textlength(text, font=font) <= width:
+        return text, font
+    while text and measure.textlength(text + ELLIPSIS, font=font) > width:
+        text = text[:-1]
+    return text.rstrip() + ELLIPSIS, font
+
+
+def _draw_band(name: str, width: int, height: int, frame: int = 0) -> np.ndarray:
+    """The image's name on a dark band, clear of an outline at the top and sides."""
+    free_width, free_height = max(1, width - 2 * frame), max(1, height - frame)
+    band = Image.new("RGB", (free_width, free_height), LABEL_BAND)
+    size = min(int(height * TEXT_SHARE), int(free_height * MAX_TEXT_SHARE))
+    text, font = fit_text(name, free_width * TEXT_ROOM, size)
+    ImageDraw.Draw(band).text(
+        (free_width / 2, free_height / 2), text, fill=LABEL_INK, font=font, anchor="mm"
+    )
+    drawn = np.pad(np.array(band), ((frame, 0), (frame, frame), (0, 0)), mode="edge")
+    return drawn[:height, :width]
 
 
 def _draw_strip(
@@ -365,36 +397,46 @@ def _draw_outline(tile: torch.Tensor, gold: int, edge: int) -> None:
     _paint_border(inside, edge, OUTLINE_INNER_EDGE)
 
 
+def _rows(drawn: List[np.ndarray], like: torch.Tensor) -> torch.Tensor:
+    """Drawn RGB rows as a batch in the images' dtype, device and channels."""
+    stacked = np.stack(drawn)
+    rows = torch.ones(
+        (*stacked.shape[:3], like.shape[-1]), dtype=like.dtype, device=like.device
+    )
+    rows[..., :3] = torch.from_numpy(stacked).to(rows) / 255
+    return rows
+
+
 def add_strips(
     images: torch.Tensor,
     scores: Sequence[float],
     style: Optional[Sequence[float]] = None,
     best: int = -1,
+    names: Optional[Sequence[str]] = None,
 ) -> torch.Tensor:
-    """A new batch with a score strip below every image.
+    """A new batch with a score strip below every image, and its name above it
+    when names are given.
 
-    The strips hide nothing. The outline around the tile of the best image, if there
-    is one, covers that tile's outer pixels.
+    The strips and bands hide nothing. The outline around the tile of the best
+    image, if there is one, covers that tile's outer pixels.
     """
-    _, height, width, channels = images.shape
+    _, height, width, _ = images.shape
     strip_height = max(MIN_STRIP_HEIGHT, round(min(width, height) * STRIP_SHARE))
     looks = [None] * len(scores) if style is None else style
     gold, edge = _outline_widths(min(width, height))
-    drawn = np.stack(
-        [
-            _draw_strip(
-                score, look, width, strip_height, gold + edge if i == best else 0
-            )
-            for i, (score, look) in enumerate(zip(scores, looks))
+    frames = [gold + edge if i == best else 0 for i in range(len(scores))]
+    strips = [
+        _draw_strip(score, look, width, strip_height, frames[i])
+        for i, (score, look) in enumerate(zip(scores, looks))
+    ]
+    parts = [images, _rows(strips, images)]
+    if names is not None:
+        bands = [
+            _draw_band(name, width, strip_height, frames[i])
+            for i, name in enumerate(names)
         ]
-    )
-    strips = torch.ones(
-        (len(scores), strip_height, width, channels),
-        dtype=images.dtype,
-        device=images.device,
-    )
-    strips[..., :3] = torch.from_numpy(drawn).to(strips) / 255
-    tiles = torch.cat([images, strips], dim=1)
+        parts.insert(0, _rows(bands, images))
+    tiles = torch.cat(parts, dim=1)
     if best >= 0:
         _draw_outline(tiles[best], gold, edge)
     return tiles

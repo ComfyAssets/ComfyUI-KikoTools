@@ -147,6 +147,17 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         ),
                     },
                 ),
+                "show_labels": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": (
+                            "Put each image's label from labels (or 'image N' "
+                            "without labels) on a dark band above its score "
+                            "strip. Needs annotate on."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -185,6 +196,7 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
         style_reference: Optional[torch.Tensor] = None,
         face: str = LARGEST,
         best_from: int = 0,
+        show_labels: bool = False,
     ) -> Tuple[torch.Tensor, List[float], str, int, List[float]]:
         require_face_choice(face)
         best_match = face == BEST_MATCH
@@ -218,6 +230,9 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
             best_match,
             best_from,
         )
-        annotated = add_strips(images, scores, style, best) if annotate else images
+        shown = names if show_labels else None
+        annotated = (
+            add_strips(images, scores, style, best, shown) if annotate else images
+        )
         style_scores = [NO_STYLE] * len(scores) if style is None else style
         return annotated, scores, report, best, style_scores

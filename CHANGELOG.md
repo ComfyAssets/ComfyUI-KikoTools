@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Kiko Likeness Score
+
+- New `show_labels` option (off by default, the last input): with `annotate` on,
+  each image gets its label on a dark band above it, so a compare sheet needs no
+  label nodes. Without `labels` the band says "image 0", "image 1", and so on. The
+  band is as tall as the score strip, a long label is made smaller and then cut,
+  and the gold outline goes around the band too. With it off the output is as
+  before.
+
 ## 1.13.0
 
 ### Security

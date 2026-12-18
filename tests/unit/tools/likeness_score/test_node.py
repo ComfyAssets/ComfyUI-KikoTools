@@ -59,6 +59,7 @@ def test_inputs_and_outputs():
         "style_reference",
         "face",
         "best_from",
+        "show_labels",
     ]
     assert inputs["optional"]["style_reference"][0] == "IMAGE"
     assert inputs["optional"]["face"][0] == ["largest", "best match"]
@@ -310,3 +311,43 @@ def test_importing_the_pack_needs_no_optional_package():
         text=True,
     )
     assert done.stdout.strip().endswith("True"), done.stderr
+
+
+def test_show_labels_is_the_last_input_and_off_by_default():
+    optional = KikoLikenessScoreNode.INPUT_TYPES()["optional"]
+
+    assert list(optional)[-1] == "show_labels"
+    assert optional["show_labels"][0] == "BOOLEAN"
+    assert optional["show_labels"][1]["default"] is False
+    assert "annotate" in optional["show_labels"][1]["tooltip"]
+
+
+@pytest.mark.parametrize("labels", [None, "photo\nepoch 1"])
+def test_show_labels_puts_the_names_above(scored, labels):
+    scored["scores"] = [0.5, 0.2]
+    images = torch.rand(2, 64, 64, 3)
+
+    out, *_ = KikoLikenessScoreNode().score(
+        images, images, True, labels, show_labels=True
+    )
+
+    names = logic.image_names(labels, 2)
+    assert torch.equal(out, logic.add_strips(images, [0.5, 0.2], None, 0, names))
+
+
+def test_show_labels_off_leaves_the_tiles_as_they_were(scored):
+    scored["scores"] = [0.5, 0.2]
+    images = torch.rand(2, 64, 64, 3)
+
+    out, *_ = KikoLikenessScoreNode().score(images, images, True, "a\nb")
+
+    assert torch.equal(out, logic.add_strips(images, [0.5, 0.2], None, 0))
+
+
+def test_show_labels_without_annotate_changes_nothing(scored):
+    scored["scores"] = [0.5]
+    images = torch.rand(1, 64, 64, 3)
+
+    out, *_ = KikoLikenessScoreNode().score(images, images, False, show_labels=True)
+
+    assert out is images
