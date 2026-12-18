@@ -95,10 +95,13 @@ For example `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`. The CFG is
 4. Skip-layer guidance is added when either layer field is set, by the core SkipLayerGuidanceDiTSimple node's own code.
 5. Every connected prompt is sampled by the same code as the core KSampler and decoded by the core VAE Decode.
 6. ComfyUI releases the sampling state it kept for each image, unloads this model and its LoRA and skip-layer clones
-   from every device, and the node drops them before the next model. Other loaded models, such as the VAE, stay
-   loaded.
+   from every device, and the node drops them before the next model. The node unloads nothing else, so other loaded
+   models such as the VAE can stay loaded, though ComfyUI may still evict them itself when memory runs short during
+   sampling. Older ComfyUI, without `unload_model_and_clones`, can't unload one model alone, so there the node
+   unloads every loaded model after each one.
 
-- A model that fails to load or sample stops the run with an error naming the file.
+- A model that fails to load or sample stops the run with an error naming the file. An out-of-memory error stays one,
+  with the file name added, so ComfyUI handles it as its own: it reports it and unloads every model.
 - Each image must be one image of the same size as the others; a video latent, for example, is refused.
 - The node runs again when an input changes, when a model or skipped file in the folder is added, removed or changed,
   when the LoRA file changes (with `lora_name` connected to another node, when any LoRA file changes), or when
