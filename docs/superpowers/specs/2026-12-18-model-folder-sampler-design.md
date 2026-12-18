@@ -99,7 +99,8 @@ Changes to the proposal above; where they differ, these apply.
 - **Several prompts: option 1, fixed at four.** `positive_1` is required, `positive_2` to `positive_4` are optional,
   and all share one `negative`. Outputs: `images_1`..`images_4`, `labels_1`..`labels_4`, `count`, `settings`. The repo
   uses the classic node API and io.Autogrow can't add outputs, so a fixed maximum gives the same wiring. An unconnected
-  prompt's outputs are empty, and using one downstream fails with a message naming it.
+  prompt's `images_N` and `labels_N` are ComfyUI's ExecutionBlocker, so a node that uses one fails with
+  "positive_N is not connected; connect it to use images_N".
 - **Skip-layer guidance as widgets**, not a `single:22@0-0.5` string: `slg_single_layers` (empty with
   `slg_double_layers` empty means off), `slg_double_layers`, `slg_start`, `slg_end`. The patch is core
   SkipLayerGuidanceDiTSimple's own code, called, not copied.

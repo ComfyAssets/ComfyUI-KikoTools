@@ -2,6 +2,8 @@
 
 import math
 import os
+import sys
+import types
 
 import pytest
 
@@ -9,6 +11,8 @@ from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 from kikotools.tools.model_settings import node as settings_node
 from kikotools.tools.xyz_helpers.model_folder_sampler import KikoModelFolderSamplerNode
 from kikotools.tools.xyz_helpers.model_folder_sampler import node as node_module
+
+from .test_sampling import FakeComfy
 
 NODE = KikoModelFolderSamplerNode
 REQUIRED = [
@@ -63,6 +67,27 @@ def folder(comfy, monkeypatch):
         (path / f"{name}.safetensors").write_bytes(b"x")
     (path / "m-q4.gguf").write_bytes(b"x")
     return path
+
+
+class Blocker:
+    """Stands in for comfy_execution.graph_utils.ExecutionBlocker."""
+
+    def __init__(self, message):
+        self.message = message
+
+    def __eq__(self, other):
+        return isinstance(other, Blocker) and other.message == self.message
+
+
+@pytest.fixture(autouse=True)
+def graph_utils(monkeypatch):
+    module = types.ModuleType("comfy_execution.graph_utils")
+    module.ExecutionBlocker = Blocker
+    package = types.ModuleType("comfy_execution")
+    package.graph_utils = module
+    monkeypatch.setitem(sys.modules, "comfy_execution", package)
+    monkeypatch.setitem(sys.modules, "comfy_execution.graph_utils", module)
+    return module
 
 
 @pytest.fixture
@@ -178,11 +203,13 @@ class TestSample:
             "Skipped (only .safetensors files are loaded):\n  Moss/m-q4.gguf"
         )
 
-    def test_unconnected_prompts_give_none_and_empty_labels(self, folder, rendered):
+    def test_unconnected_prompts_block_whatever_uses_them(self, folder, rendered):
         out = run(positive_3="P3")
-        assert out[2:4] == (None, "")
+        two = Blocker("positive_2 is not connected; connect it to use images_2")
+        four = Blocker("positive_4 is not connected; connect it to use images_4")
+        assert out[2:4] == (two, two)
         assert out[4] == "images 3" and out[5] == out[1]
-        assert out[6:8] == (None, "")
+        assert out[6:8] == (four, four)
         assert rendered["inputs"].positives == ["P1", None, "P3", None]
 
     def test_label_prefix(self, folder, rendered):
@@ -218,9 +245,14 @@ class TestSample:
         with pytest.raises(ValueError, match="No diffusion models"):
             run(exclude_pattern="m-")
 
-    def test_sampling_is_not_there_yet(self, folder):
-        with pytest.raises(NotImplementedError):
-            run()
+    def test_a_whole_run_through_comfy(self, folder, monkeypatch):
+        fakes = FakeComfy(monkeypatch)
+        out = run(positive_2="P2", steps=4)
+        assert out[0].shape == (2, 8, 8, 3) and out[2].shape == (2, 8, 8, 3)
+        assert out[1] == out[3]
+        assert out[1].splitlines()[0] == "m-2 (4 steps, cfg 2.5, euler/simple)"
+        assert isinstance(out[4], Blocker) and out[8] == 2
+        assert fakes.names().count("load") == 2
 
 
 class TestIsChanged:

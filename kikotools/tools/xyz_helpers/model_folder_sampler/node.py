@@ -1,6 +1,7 @@
 """Kiko Model Folder Sampler node for ComfyUI."""
 
 import hashlib
+import importlib
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -8,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ....base.base_node import ComfyAssetsBaseNode
 from ...model_settings.node import overrides_path
 from .inputs import optional_inputs, required_inputs
-from .logic import Settings, list_models, plan_models, settings_report
+from .logic import Listing, Settings, list_models, plan_models, settings_report
 from .sampling import PROMPTS, SampleInputs, SkipLayers, render_models
 
 NO_LORA = "None"
@@ -21,6 +22,17 @@ def lora_path(lora_name: Optional[str]) -> Optional[str]:
     import folder_paths
 
     return folder_paths.get_full_path_or_raise("loras", lora_name)
+
+
+def unconnected(prompt: int) -> Any:
+    """What images_N and labels_N give when positive_N is not connected.
+
+    ComfyUI's ExecutionBlocker: a node that gets it fails with this message.
+    """
+    graph_utils = importlib.import_module("comfy_execution.graph_utils")
+    return graph_utils.ExecutionBlocker(
+        f"positive_{prompt} is not connected; connect it to use images_{prompt}"
+    )
 
 
 def _stamp(path: Optional[str]) -> Optional[Tuple[int, int]]:
@@ -42,6 +54,27 @@ def _lora_stamp(lora_name: Any) -> Any:
     return [lora_name, _stamp(folder_paths.get_full_path("loras", lora_name))]
 
 
+def _listing(folder: str, include: Optional[str], exclude: Optional[str]) -> Listing:
+    listing = list_models(folder, include or "", exclude or "")
+    if not listing.models:
+        raise ValueError(
+            f"No diffusion models (.safetensors) found in '{folder}' "
+            "after the include and exclude patterns"
+        )
+    return listing
+
+
+def _per_prompt(positives: List[Any], images: List[Any], labels: str) -> List[Any]:
+    """images_N and labels_N for each prompt, blocked when it is not connected."""
+    outputs: List[Any] = []
+    for number, (positive, batch) in enumerate(zip(positives, images), start=1):
+        if positive is None:
+            outputs += [unconnected(number)] * 2
+        else:
+            outputs += [batch, labels]
+    return outputs
+
+
 class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
     """Render every diffusion model of a folder with up to four prompts."""
 
@@ -58,10 +91,10 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
         tip
         for n in range(1, PROMPTS + 1)
         for tip in (
-            f"One image per model for positive_{n}, in folder order. Empty when "
-            f"positive_{n} is not connected: a node that gets it fails",
-            f"One label per line for images_{n}: the model and its settings "
-            "(empty when the prompt is not connected)",
+            f"One image per model for positive_{n}, in folder order. When "
+            f"positive_{n} is not connected, a node that uses this fails with "
+            f"'positive_{n} is not connected'",
+            f"One label per line for images_{n}: the model and its settings",
         )
     ) + (
         "Number of models",
@@ -105,12 +138,7 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
         label_prefix: str = "",
     ) -> Tuple[Any, ...]:
         """Render every model and return images and labels per prompt, count, settings."""
-        listing = list_models(folder, include_pattern or "", exclude_pattern or "")
-        if not listing.models:
-            raise ValueError(
-                f"No diffusion models (.safetensors) found in '{folder}' "
-                "after the include and exclude patterns"
-            )
+        listing = _listing(folder, include_pattern, exclude_pattern)
         fallbacks = Settings(steps, cfg, sampler_name, scheduler)
         plans = plan_models(
             listing.models, fallbacks, use_model_settings, label_prefix or ""
@@ -133,11 +161,8 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
         self.log_info(f"Rendering {len(plans)} models from {folder}")
         images = render_models(plans, inputs)
         labels = "\n".join(plan.label for plan in plans)
-        outputs: List[Any] = []
-        for positive, batch in zip(positives, images):
-            outputs += [batch, labels if positive is not None else ""]
         report = settings_report(plans, listing.skipped)
-        return (*outputs, len(plans), report)
+        return (*_per_prompt(positives, images, labels), len(plans), report)
 
     @classmethod
     def IS_CHANGED(cls, folder: Optional[str] = "", **kwargs):

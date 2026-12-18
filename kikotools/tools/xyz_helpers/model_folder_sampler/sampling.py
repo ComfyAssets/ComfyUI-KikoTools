@@ -1,10 +1,15 @@
 """Render the models: load one, sample every prompt, decode, unload, next."""
 
-from typing import Any, List, NamedTuple, Optional
+import gc
+import importlib
+import logging
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import torch
 
 from .logic import ModelPlan
+
+logger = logging.getLogger(__name__)
 
 PROMPTS = 4
 
@@ -37,8 +42,181 @@ class SampleInputs(NamedTuple):
     skip_layers: SkipLayers
 
 
+class _Comfy(NamedTuple):
+    utils: Any
+    sd: Any
+    model_management: Any
+    nodes: Any
+    slg: Any
+
+
+def _comfy() -> _Comfy:
+    """ComfyUI's own modules, imported when a run starts."""
+    load = importlib.import_module
+    return _Comfy(
+        load("comfy.utils"),
+        load("comfy.sd"),
+        load("comfy.model_management"),
+        load("nodes"),
+        load("comfy_extras.nodes_slg"),
+    )
+
+
+def model_options(weight_dtype: str) -> Dict[str, Any]:
+    """The loader options for a weight dtype, as UNETLoader.load_unet builds them."""
+    options: Dict[str, Any] = {}
+    if weight_dtype == "fp8_e4m3fn":
+        options["dtype"] = torch.float8_e4m3fn
+    elif weight_dtype == "fp8_e4m3fn_fast":
+        options["dtype"] = torch.float8_e4m3fn
+        options["fp8_optimizations"] = True
+    elif weight_dtype == "fp8_e5m2":
+        options["dtype"] = torch.float8_e5m2
+    return options
+
+
+def _check_latent(latent: Any) -> None:
+    samples = latent.get("samples") if isinstance(latent, dict) else None
+    batch = getattr(samples, "shape", (1,))[0]
+    if batch != 1:
+        raise ValueError(
+            f"Model Folder Sampler needs a latent with batch size 1, not {batch}: "
+            "it renders one image per model and prompt"
+        )
+
+
+def _with_lora(model: Any, inputs: SampleInputs, comfy: _Comfy) -> Any:
+    """The model with the LoRA on a clone, as LoraLoaderModelOnly does it."""
+    if inputs.lora_path is None or inputs.lora_strength == 0:
+        return model
+    lora, metadata = comfy.utils.load_torch_file(
+        inputs.lora_path, safe_load=True, return_metadata=True
+    )
+    patched, _ = comfy.sd.load_lora_for_models(
+        model, None, lora, inputs.lora_strength, 0, lora_metadata=metadata
+    )
+    return patched
+
+
+def _with_skip_layers(model: Any, skip: SkipLayers, comfy: _Comfy) -> Any:
+    """Core SkipLayerGuidanceDiTSimple's patch, when a layer field is set."""
+    if not skip.enabled:
+        return model
+    output = comfy.slg.SkipLayerGuidanceDiTSimple.execute(
+        model,
+        skip.start,
+        skip.end,
+        double_layers=skip.double_layers,
+        single_layers=skip.single_layers,
+    )
+    return output.result[0]
+
+
+def _prepared(plan: ModelPlan, inputs: SampleInputs, comfy: _Comfy) -> Any:
+    model = comfy.sd.load_diffusion_model(
+        plan.file.path, model_options=model_options(inputs.weight_dtype)
+    )
+    model = _with_lora(model, inputs, comfy)
+    return _with_skip_layers(model, inputs.skip_layers, comfy)
+
+
+class TileError(ValueError):
+    """A tile that cannot go in the sheet; raised as it is, never wrapped."""
+
+
+def _check_one_image(images: torch.Tensor, plan: ModelPlan, prompt: int) -> None:
+    """Each tile must be one image, or images and labels would not line up."""
+    shape = tuple(images.shape)
+    if len(shape) != 4 or shape[0] != 1:
+        raise TileError(
+            f"'{plan.file.name}' with positive_{prompt} decoded to shape {shape}, "
+            "not one image (1, height, width, channels). A video latent decodes "
+            "to several frames; use an image model's latent."
+        )
+
+
+def _sample(
+    model: Any, positive: Any, plan: ModelPlan, inputs: SampleInputs, comfy: _Comfy
+) -> torch.Tensor:
+    settings = plan.settings
+    (latent,) = comfy.nodes.common_ksampler(
+        model,
+        inputs.seed,
+        settings.steps,
+        settings.cfg,
+        settings.sampler_name,
+        settings.scheduler,
+        positive,
+        inputs.negative,
+        inputs.latent,
+        denoise=inputs.denoise,
+    )
+    (images,) = comfy.nodes.VAEDecode().decode(inputs.vae, latent)
+    return images
+
+
+def _render(
+    plan: ModelPlan, inputs: SampleInputs, comfy: _Comfy
+) -> List[Optional[torch.Tensor]]:
+    """Every connected prompt with one model; the model is gone when this returns."""
+    model = None
+    try:
+        model = _prepared(plan, inputs, comfy)
+        tiles: List[Optional[torch.Tensor]] = []
+        for number, positive in enumerate(inputs.positives, start=1):
+            image = None
+            if positive is not None:
+                image = _sample(model, positive, plan, inputs, comfy)
+                _check_one_image(image, plan, number)
+            tiles.append(image)
+        return tiles
+    except (TileError, comfy.model_management.InterruptProcessingException):
+        raise
+    except Exception as error:
+        raise RuntimeError(
+            f"Model Folder Sampler: '{plan.file.name}' failed: {error}"
+        ) from error
+    finally:
+        del model
+        _unload(comfy)
+
+
+def _unload(comfy: _Comfy) -> None:
+    """Free the model before the next one, so memory holds one at a time."""
+    comfy.model_management.unload_all_models()
+    comfy.model_management.cleanup_models()
+    gc.collect()
+    comfy.model_management.soft_empty_cache()
+
+
+def _join(images: List[torch.Tensor], plans: List[ModelPlan]) -> torch.Tensor:
+    first = tuple(images[0].shape[1:])
+    for image, plan in zip(images, plans):
+        if tuple(image.shape[1:]) != first:
+            raise ValueError(
+                f"The models' images came out in different sizes: "
+                f"'{plans[0].file.name}' is {first[1]}x{first[0]}, "
+                f"'{plan.file.name}' is {image.shape[2]}x{image.shape[1]}. They "
+                "share one latent, so check the models and the VAE."
+            )
+    return torch.cat(images, dim=0)
+
+
 def render_models(
     plans: List[ModelPlan], inputs: SampleInputs
 ) -> List[Optional[torch.Tensor]]:
     """One IMAGE batch per prompt (a tile per model, in plan order), None if unset."""
-    raise NotImplementedError("Kiko Model Folder Sampler: sampling comes next")
+    _check_latent(inputs.latent)
+    comfy = _comfy()
+    per_model = []
+    for number, plan in enumerate(plans, start=1):
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        logger.info(
+            f"Model Folder Sampler: model {number}/{len(plans)}, {plan.file.name}"
+        )
+        per_model.append(_render(plan, inputs, comfy))
+    batches: List[Optional[torch.Tensor]] = []
+    for prompt, positive in enumerate(inputs.positives):
+        tiles = [tiles[prompt] for tiles in per_model]
+        batches.append(None if positive is None else _join(tiles, plans))
+    return batches
