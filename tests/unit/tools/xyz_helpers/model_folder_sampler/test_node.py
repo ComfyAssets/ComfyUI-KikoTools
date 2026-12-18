@@ -14,6 +14,9 @@ from kikotools.tools.xyz_helpers.model_folder_sampler import node as node_module
 
 from .test_sampling import FakeComfy, tile_values
 
+# Less than a second, but more than the 100 ns step of NTFS timestamps on Windows.
+SUB_SECOND_NS = 1_000
+
 NODE = KikoModelFolderSamplerNode
 REQUIRED = [
     "vae",
@@ -286,7 +289,7 @@ class TestIsChanged:
         path = folder / "m-2.safetensors"
         before = self.stamp()
         stat = path.stat()
-        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + SUB_SECOND_NS))
         assert self.stamp() != before
 
     def test_a_linked_folder_always_runs(self, folder):
@@ -335,7 +338,7 @@ class TestIsChanged:
         assert before != self.stamp(lora_name="None")
         path = loras / "d.safetensors"
         stat = path.stat()
-        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + SUB_SECOND_NS))
         after = self.stamp(lora_name=None)
         assert after != before
         assert self.stamp(lora_name=None) == after
