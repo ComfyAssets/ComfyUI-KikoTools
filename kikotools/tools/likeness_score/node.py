@@ -153,8 +153,8 @@ class KikoLikenessScoreNode(ComfyAssetsBaseNode):
                         "default": False,
                         "tooltip": (
                             "Put each image's label from labels (or 'image N' "
-                            "without labels) on a dark band above its score "
-                            "strip. Needs annotate on."
+                            "without labels) on a dark band between the image "
+                            "and its score strip. Needs annotate on."
                         ),
                     },
                 ),

@@ -86,7 +86,7 @@ Both example workflows put a real training photo in front of the tiles:
    to the size of its first one, so without this step the tiles would be resized to the photo instead.
 3. **Concatenate Text** puts "training photo" in front of the labels, with a new line between.
 4. **Kiko Likeness Score** scores every tile against the photo, with `best_from` 2 so that neither the photo itself nor
-   the model without a LoRA can be the best, and `show_labels` on so each tile shows its label above it.
+   the model without a LoRA can be the best, and `show_labels` on so each tile shows its label between the image and its scores.
 5. **Make Image Grid** lays the scored tiles out four to a row. Its cells are 512 x 573, half the size of a scored
    1024 x 1024 tile with its label band and score strip, so nothing is stretched.
 6. **Save Image** saves the sheet and **Save Text** the likeness report.

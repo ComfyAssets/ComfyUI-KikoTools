@@ -425,7 +425,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
 - **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
 - **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count
-- **`show_labels`** (optional, off by default): with `annotate` on, puts each image's label (or "image N" without `labels`) on a dark band above it, as tall as the score strip. A long label is made smaller, then cut with "…". The gold outline goes around the band too
+- **`show_labels`** (optional, off by default): with `annotate` on, puts each image's label (or "image N" without `labels`) on a dark band between the image and its score strip, as tall as the strip. A long label is made smaller, then cut with "…". The gold outline goes around the band too
 
 | Likeness | Verdict | Strip |
 |----------|---------|-------|
@@ -439,6 +439,8 @@ The likeness is the mean cosine similarity of the image's face to the reference 
 **Pictures with several people**: with `face` on `largest` only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs. Set `face` to `best match` for such pictures: every face that is found is scored, and the highest score counts. The report says so. Reference photos always count with their largest face.
 
 `best match` gives the same or a higher score than `largest`, never a lower one. It can flatter an image where a stranger happens to look more like the person. It is not Fizgig's number, so do not compare `best match` scores with `largest` scores or with Fizgig's.
+
+**Something that looks like a face**: with `largest`, a large shape close to the camera, such as a shoe sole, can be found as a face and scored instead of the person, with a very low score. When one image scores far below its neighbours for no visible reason, try `best match`.
 
 **The best image**: the one with the highest likeness; the style does not count, and the first of equals wins. It gets the gold outline, its index is the `best_index` output, and the report marks it.
 

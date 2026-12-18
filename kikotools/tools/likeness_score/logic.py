@@ -343,15 +343,19 @@ def _cut(text: str, width: float, length: Callable[[str], float]) -> str:
 
 
 def _draw_band(name: str, width: int, height: int, frame: int = 0) -> np.ndarray:
-    """The image's name on a dark band, clear of an outline at the top and sides."""
-    free_width, free_height = max(1, width - 2 * frame), max(1, height - frame)
+    """The image's name on a dark band, clear of an outline at its sides.
+
+    The band sits between the image and the score strip, so an outline only
+    crosses it at the sides.
+    """
+    free_width, free_height = max(1, width - 2 * frame), height
     band = Image.new("RGB", (free_width, free_height), LABEL_BAND)
     size = min(int(height * TEXT_SHARE), int(free_height * MAX_TEXT_SHARE))
     text, font = fit_text(name, free_width * TEXT_ROOM, size)
     ImageDraw.Draw(band).text(
         (free_width / 2, free_height / 2), text, fill=LABEL_INK, font=font, anchor="mm"
     )
-    drawn = np.pad(np.array(band), ((frame, 0), (frame, frame), (0, 0)), mode="edge")
+    drawn = np.pad(np.array(band), ((0, 0), (frame, frame), (0, 0)), mode="edge")
     return drawn[:height, :width]
 
 
@@ -431,8 +435,8 @@ def add_strips(
     best: int = -1,
     names: Optional[Sequence[str]] = None,
 ) -> torch.Tensor:
-    """A new batch with a score strip below every image, and its name above it
-    when names are given.
+    """A new batch with a score strip below every image, and its name between the
+    two when names are given.
 
     The strips and bands hide nothing. The outline around the tile of the best
     image, if there is one, covers that tile's outer pixels.
@@ -452,7 +456,7 @@ def add_strips(
             _draw_band(name, width, strip_height, frames[i])
             for i, name in enumerate(names)
         ]
-        parts.insert(0, _rows(bands, images))
+        parts.insert(1, _rows(bands, images))
     tiles = torch.cat(parts, dim=1)
     if best >= 0:
         _draw_outline(tiles[best], gold, edge)
