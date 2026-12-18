@@ -46,7 +46,23 @@ def _stamp(path: Optional[str]) -> Optional[Tuple[int, int]]:
     return (stat.st_size, stat.st_mtime_ns)
 
 
+def _linked_lora_stamp() -> List[Any]:
+    """Every registered LoRA with its file stamp, for a linked lora_name.
+
+    The upstream selector can pick any of them, so a replaced file must
+    change the stamp; between edits it stays the same.
+    """
+    try:
+        import folder_paths
+    except ImportError:
+        return []
+    names = sorted(folder_paths.get_filename_list("loras"))
+    return [[name, _stamp(folder_paths.get_full_path("loras", name))] for name in names]
+
+
 def _lora_stamp(lora_name: Any) -> Any:
+    if lora_name is None:
+        return _linked_lora_stamp()
     if not isinstance(lora_name, str) or lora_name == NO_LORA:
         return lora_name
     import folder_paths
@@ -174,8 +190,10 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
         that cannot be listed, gives NaN, which never equals itself, so the
         node runs (and sample() reports the error). A linked pattern counts as
         no filter, so the stamp covers every file the run could match; a
-        change upstream reruns the node through its ancestry. Files are
-        compared by size and st_mtime_ns. Sidecar edits alone are not noticed.
+        change upstream reruns the node through its ancestry. A linked LoRA
+        counts every registered LoRA file, since any of them could arrive.
+        Files are compared by size and st_mtime_ns. Sidecar edits alone are
+        not noticed.
         """
         if folder is None:
             return float("nan")

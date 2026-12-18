@@ -302,6 +302,35 @@ class TestIsChanged:
         folder_paths.get_full_path = lambda kind, name: None
         assert self.stamp(lora_name="gone.safetensors") != before
 
+    def test_a_linked_lora_follows_every_registered_lora(self, comfy, folder):
+        import folder_paths
+
+        loras = comfy.models / "loras"
+        loras.mkdir()
+        for name in ("c.safetensors", "d.safetensors"):
+            (loras / name).write_bytes(b"x")
+        folder_paths.get_filename_list = lambda kind: (
+            ["c.safetensors", "d.safetensors", "gone.safetensors"]
+            if kind == "loras"
+            else []
+        )
+        folder_paths.get_full_path = lambda kind, name: (
+            str(loras / name) if (loras / name).exists() else None
+        )
+        before = self.stamp(lora_name=None)
+        assert self.stamp(lora_name=None) == before
+        assert before != self.stamp(lora_name="None")
+        path = loras / "d.safetensors"
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+        after = self.stamp(lora_name=None)
+        assert after != before
+        assert self.stamp(lora_name=None) == after
+
+    def test_a_linked_lora_without_comfy_lists_nothing(self, folder, monkeypatch):
+        monkeypatch.setitem(sys.modules, "folder_paths", None)
+        assert self.stamp(lora_name=None) == self.stamp(lora_name=None)
+
     def test_the_override_file_counts(self, comfy, folder):
         before = self.stamp()
         overrides = comfy.user / "kikotools" / "model_settings.json"
