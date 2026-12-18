@@ -25,6 +25,12 @@
   and the gold outline goes around the band too. With it off the output is as
   before.
 
+### Fixed
+
+- LoRA Folder Batch: with its folder or a pattern connected to another node,
+  new or changed LoRAs in the folder were missed and the last listing was reused.
+  The node now runs every time when one of those inputs is linked.
+
 ## 1.13.0
 
 ### Security

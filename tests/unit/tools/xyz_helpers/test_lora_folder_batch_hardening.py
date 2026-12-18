@@ -194,6 +194,20 @@ class TestIsChanged:
             os.utime(str(tmp_path / "flux" / "skip.safetensors"), (5, 5))
             assert self._changed(exclude_pattern="skip") == before
 
+    @pytest.mark.parametrize(
+        "linked", ["folder_path", "include_pattern", "exclude_pattern"]
+    )
+    def test_a_linked_folder_or_pattern_reruns_without_scanning(self, tmp_path, linked):
+        # ComfyUI passes None for a linked input to IS_CHANGED; hashing it as
+        # "None" would keep an obsolete listing cached.
+        from kikotools.tools.xyz_helpers.lora_folder_batch import node as batch
+
+        with patch.object(batch, "get_lora_file_mtimes") as scan:
+            first = self._changed(**{linked: None})
+            second = self._changed(**{linked: None})
+        scan.assert_not_called()
+        assert math.isnan(first) and math.isnan(second)
+
     def test_not_nan_or_time_based(self, tmp_path):
         with _fake_folder_paths(str(tmp_path)):
             value = self._changed()

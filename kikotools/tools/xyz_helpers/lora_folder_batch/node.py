@@ -289,8 +289,13 @@ class LoRAFolderBatchNode(ComfyAssetsBaseNode):
         Re-execute only when the folder listing or the inputs change.
 
         Returns a hash of the matching files with their mtimes plus the
-        relevant inputs, so downstream nodes stay cached otherwise.
+        relevant inputs, so downstream nodes stay cached otherwise. ComfyUI
+        passes None for a linked input; its value is unknown until the run,
+        so the folder or a pattern being None gives NaN, without scanning.
         """
+        linked = ("folder_path", "include_pattern", "exclude_pattern")
+        if any(kwargs.get(key, "") is None for key in linked):
+            return float("nan")
         folder_path = str(kwargs.get("folder_path", "."))
         try:
             files = get_lora_file_mtimes(folder_path)
