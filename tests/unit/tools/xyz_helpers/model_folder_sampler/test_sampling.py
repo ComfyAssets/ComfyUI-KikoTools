@@ -83,6 +83,7 @@ class FakeComfy:
             mm.register_ephemeral_model = self.ephemeral.append
             mm.unload_model_and_clones = self.unload_model_and_clones
             mm.cleanup_ephemeral_models = self.cleanup_ephemeral_models
+            mm.is_oom = self.is_oom
         utils = types.ModuleType("comfy.utils")
         utils.load_torch_file = self.load_torch_file
         sd = types.ModuleType("comfy.sd")
@@ -107,6 +108,13 @@ class FakeComfy:
             "comfy_extras.nodes_slg": slg,
         }.items():
             monkeypatch.setitem(sys.modules, name, module)
+
+    @staticmethod
+    def is_oom(error):
+        """As core's: the OOM type, or an accelerator error saying so."""
+        if isinstance(error, torch.cuda.OutOfMemoryError):
+            return True
+        return isinstance(error, RuntimeError) and "out of memory" in str(error)
 
     def _maybe_fail(self, step):
         if step in self.fail:
@@ -436,3 +444,76 @@ class TestErrors:
         comfy_fakes.fail["sample"] = Interrupted()
         with pytest.raises(Interrupted):
             render_models(PLANS, inputs())
+
+
+class TestOutOfMemory:
+    """An OOM reaches ComfyUI as itself, so its own OOM handling runs."""
+
+    def _assert_raised_as_itself(self, fakes, oom):
+        with pytest.raises(type(oom)) as caught:
+            render_models(PLANS, inputs())
+        assert caught.value is oom
+        assert "K/a.safetensors" in str(caught.value)
+        assert "out of memory" in str(caught.value)
+        assert fakes.names().count("load") == 1  # the next model never loads
+        assert fakes.names()[-1] == "soft_empty_cache"  # cleanup ran
+        return caught.value
+
+    @pytest.mark.parametrize("step", ["load", "sample"])
+    def test_core_still_recognizes_it(self, comfy_fakes, step):
+        oom = torch.cuda.OutOfMemoryError("CUDA out of memory")
+        comfy_fakes.fail[step] = oom
+        raised = self._assert_raised_as_itself(comfy_fakes, oom)
+        assert comfy_fakes.is_oom(raised)
+
+    def test_an_accelerator_oom_core_recognizes_is_not_wrapped(self, comfy_fakes):
+        oom = RuntimeError("CUDA error: out of memory")
+        comfy_fakes.fail["sample"] = oom
+        self._assert_raised_as_itself(comfy_fakes, oom)
+        assert "unload_model_and_clones" in comfy_fakes.names()
+
+    def test_an_older_comfy_without_is_oom_checks_the_type(self, monkeypatch):
+        fakes = FakeComfy(monkeypatch, legacy=True)
+        oom = torch.cuda.OutOfMemoryError("CUDA out of memory")
+        fakes.fail["sample"] = oom
+        self._assert_raised_as_itself(fakes, oom)
+        assert "unload_all_models" in fakes.names()
+
+    def test_an_older_comfy_still_wraps_other_runtime_errors(self, monkeypatch):
+        fakes = FakeComfy(monkeypatch, legacy=True)
+        cause = RuntimeError("CUDA error: out of memory")  # no is_oom to say so
+        fakes.fail["sample"] = cause
+        with pytest.raises(RuntimeError, match="Model Folder Sampler") as caught:
+            render_models(PLANS, inputs())
+        assert caught.value.__cause__ is cause
+
+    def test_the_file_is_logged_when_the_message_cannot_change(
+        self, comfy_fakes, caplog
+    ):
+        class Fixed(torch.cuda.OutOfMemoryError):
+            def __str__(self):
+                return "CUDA out of memory"
+
+        oom = Fixed()
+        comfy_fakes.fail["sample"] = oom
+        with caplog.at_level("ERROR"), pytest.raises(Fixed) as caught:
+            render_models(PLANS, inputs())
+        assert caught.value is oom
+        assert "K/a.safetensors" in caplog.text
+
+    def test_the_file_is_logged_when_args_are_read_only(self, comfy_fakes, caplog):
+        class ReadOnly(torch.cuda.OutOfMemoryError):
+            @property
+            def args(self):
+                return ("CUDA out of memory",)
+
+            @args.setter
+            def args(self, value):
+                raise AttributeError("read-only")
+
+        oom = ReadOnly("CUDA out of memory")
+        comfy_fakes.fail["sample"] = oom
+        with caplog.at_level("ERROR"), pytest.raises(ReadOnly) as caught:
+            render_models(PLANS, inputs())
+        assert caught.value is oom
+        assert "K/a.safetensors" in caplog.text

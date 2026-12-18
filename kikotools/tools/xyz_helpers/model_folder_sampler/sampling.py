@@ -173,6 +173,9 @@ def _render(
     except (TileError, comfy.model_management.InterruptProcessingException):
         raise
     except Exception as error:
+        if _is_oom(error, comfy):
+            _name_the_file(error, plan)
+            raise
         raise RuntimeError(
             f"Model Folder Sampler: '{plan.file.name}' failed: {error}"
         ) from error
@@ -181,6 +184,33 @@ def _render(
         _unload_model(model, comfy)
         del model
         _free(comfy)
+
+
+def _is_oom(error: Exception, comfy: _Comfy) -> bool:
+    """Whether ComfyUI would treat this as out of memory.
+
+    It must reach ComfyUI as itself, or core skips its OOM report and its
+    unload of every model. Older ComfyUI, without is_oom, checks the type.
+    """
+    is_oom = getattr(comfy.model_management, "is_oom", None)
+    if is_oom is not None:
+        return bool(is_oom(error))
+    oom_type = getattr(torch.cuda, "OutOfMemoryError", None)
+    return oom_type is not None and isinstance(error, oom_type)
+
+
+def _name_the_file(error: Exception, plan: ModelPlan) -> None:
+    """Put the file name in the error's message, or log it if that won't show."""
+    name = f"Model Folder Sampler: '{plan.file.name}' ran out of memory"
+    original = error.args
+    try:
+        error.args = (f"{name}: {error}",) + tuple(original[1:])
+    except Exception:  # an exception type with read-only args
+        logger.error(name)
+        return
+    if plan.file.name not in str(error):  # a type whose message ignores args
+        error.args = original
+        logger.error(name)
 
 
 def _release_states(comfy: _Comfy) -> None:
