@@ -28,10 +28,11 @@ class FakeModel:
 class FakeComfy:
     """comfy.utils, comfy.sd, comfy.model_management and nodes, recording calls."""
 
-    def __init__(self, monkeypatch, sizes=None):
+    def __init__(self, monkeypatch, sizes=None, shapes=None):
         self.calls = []
         self.sampled = []
         self.sizes = sizes or {}
+        self.shapes = shapes or {}
         self.interrupt_after = None
         utils = types.ModuleType("comfy.utils")
         utils.load_torch_file = self.load_torch_file
@@ -77,7 +78,8 @@ class FakeComfy:
     def decode(self, vae, samples):
         index = samples["samples"]
         height, width = self.sizes.get(index, (8, 8))
-        return (torch.full((1, height, width, 3), float(index)),)
+        shape = self.shapes.get(index, (1, height, width, 3))
+        return (torch.full(shape, float(index)),)
 
 
 @pytest.fixture
@@ -148,6 +150,18 @@ class TestRenderTiles:
         FakeComfy(monkeypatch, sizes={2: (16, 8)})
         with pytest.raises(ValueError, match="different sizes.*epoch 1"):
             render_tiles(TILES, settings(FakeModel()))
+
+    @pytest.mark.parametrize(
+        "shape, shown",
+        [((5, 8, 8, 3), r"\(5, 8, 8, 3\)"), ((8, 8, 3), r"\(8, 8, 3\)")],
+    )
+    def test_a_tile_must_decode_to_one_image(self, monkeypatch, shape, shown):
+        # A video latent of batch 1 decodes to several frames: refuse it at
+        # once, or the images would outnumber the labels.
+        fakes = FakeComfy(monkeypatch, shapes={2: shape})
+        with pytest.raises(ValueError, match=f"'epoch 1'.*{shown}"):
+            render_tiles(TILES, settings(FakeModel()))
+        assert len(fakes.sampled) == 2
 
     def test_a_latent_batch_is_refused_before_sampling(self, comfy_fakes):
         latent = {"samples": torch.zeros(2, 4, 1, 1)}

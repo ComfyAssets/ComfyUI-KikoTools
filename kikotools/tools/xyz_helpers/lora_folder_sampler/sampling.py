@@ -85,7 +85,19 @@ def _render(tile: Tile, settings: SampleSettings, comfy: _Comfy) -> torch.Tensor
     )
     del model  # the clone and its LoRA weights go before the next tile
     (images,) = comfy.nodes.VAEDecode().decode(settings.vae, latent)
+    _check_one_image(images, tile)
     return images
+
+
+def _check_one_image(images: torch.Tensor, tile: Tile) -> None:
+    """Each tile must be one image, or images and labels would not line up."""
+    shape = tuple(images.shape)
+    if len(shape) != 4 or shape[0] != 1:
+        raise ValueError(
+            f"Tile '{tile.label}' decoded to shape {shape}, not one image "
+            "(1, height, width, channels). A video latent decodes to several "
+            "frames; use an image model's latent."
+        )
 
 
 def _join(images: List[torch.Tensor], tiles: List[Tile]) -> torch.Tensor:
