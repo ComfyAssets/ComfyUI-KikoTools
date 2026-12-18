@@ -9,6 +9,8 @@ from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 from kikotools.tools.likeness_score import KikoLikenessScoreNode, logic, node
 from kikotools.tools.local_image_loader.logic import create_empty_tensor
 
+from .frozen_strips import add_strips_before_labels
+
 
 @pytest.fixture
 def scored(monkeypatch):
@@ -335,13 +337,24 @@ def test_show_labels_puts_the_names_above(scored, labels):
     assert torch.equal(out, logic.add_strips(images, [0.5, 0.2], None, 0, names))
 
 
-def test_show_labels_off_leaves_the_tiles_as_they_were(scored):
-    scored["scores"] = [0.5, 0.2]
-    images = torch.rand(2, 64, 64, 3)
+@pytest.mark.parametrize("channels", [3, 4])
+@pytest.mark.parametrize("with_style", [False, True])
+@pytest.mark.parametrize("scores, best", [([0.5, 0.2], 0), ([-1.0, -1.0], -1)])
+def test_show_labels_off_leaves_the_tiles_as_they_were(
+    scored, channels, with_style, scores, best
+):
+    scored["scores"] = scores
+    scored["style_scores"] = [0.9, 0.3]
+    images = torch.rand(2, 64, 96, channels)
+    style_reference = images[:1] if with_style else None
 
-    out, *_ = KikoLikenessScoreNode().score(images, images, True, "a\nb")
+    out, _, _, chosen, _ = KikoLikenessScoreNode().score(
+        images, images, True, "a\nb", style_reference=style_reference
+    )
 
-    assert torch.equal(out, logic.add_strips(images, [0.5, 0.2], None, 0))
+    assert chosen == best
+    style = [0.9, 0.3] if with_style else None
+    assert torch.equal(out, add_strips_before_labels(images, scores, style, best))
 
 
 def test_show_labels_without_annotate_changes_nothing(scored):
