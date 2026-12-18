@@ -29,8 +29,8 @@
 
 - LoRA Folder Batch: with its folder connected to another node, new or changed
   LoRAs in the folder were missed and the last listing was reused. A linked
-  folder now reruns the node every time. A linked pattern counts as no filter
-  for this check, so any new or changed LoRA in the folder reruns the node.
+  folder now reruns the node every time. The check ignores linked patterns and
+  still applies any pattern set directly on the node.
 - Flux Sampler Params: a seed connected from another node was taken as fixed, so
   a random seed string could reuse the last result. A linked seed now reruns.
 - Project File Path: with `date_folder` connected to another node and the
