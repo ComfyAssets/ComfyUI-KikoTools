@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Kiko Model Folder Sampler
+
+- New node: renders every diffusion model in a folder with up to four prompts
+  in one run. Each model is loaded once, samples every connected prompt and is
+  unloaded before the next, so memory holds one model at a time. A model sweep
+  no longer needs one queued run per model.
+- Each model gets its recommended steps, CFG, sampler and scheduler, found as
+  Model Recommended Settings finds them, or the widget values with
+  `use_model_settings` off. The `settings` output says what each model got and
+  where it came from, and lists the files that were skipped.
+- A LoRA (model strength) and skip-layer guidance can be put on every model.
+- Only `.safetensors` files are loaded; other model files are listed as
+  skipped. The folder follows the same rules as Checkpoint Folder Iterator.
+- A node that uses the images or labels of an unconnected prompt stops with a
+  message that names it.
+- Two example workflows, for Krea 2 and MOSS Image, score each prompt's models
+  against a training photo.
+
 ### Kiko LoRA Folder Sampler
 
 - New node: renders every LoRA in a folder with the same prompt, seed and
