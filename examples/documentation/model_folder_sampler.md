@@ -93,7 +93,9 @@ For example `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`. The CFG is
 3. The LoRA goes on it, model strength only, when `lora_name` is not "None" and the strength is not 0.
 4. Skip-layer guidance is added when either layer field is set, by the core SkipLayerGuidanceDiTSimple node's own code.
 5. Every connected prompt is sampled by the same code as the core KSampler and decoded by the core VAE Decode.
-6. The model and the LoRA are dropped and ComfyUI unloads them before the next model.
+6. ComfyUI releases the sampling state it kept for each image, unloads this model and its LoRA and skip-layer clones
+   from every device, and the node drops them before the next model. Other loaded models, such as the VAE, stay
+   loaded.
 
 - A model that fails to load or sample stops the run with an error naming the file.
 - Each image must be one image of the same size as the others; a video latent, for example, is refused.

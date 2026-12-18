@@ -60,8 +60,8 @@ class FakeComfy:
         for name in ("cleanup_models", "soft_empty_cache"):
             setattr(mm, name, lambda n=name: self.calls.append((n,)))
         mm.unload_all_models = self.unload_all_models
-        mm.register_ephemeral_model = self.ephemeral.append
-        if not legacy:
+        if not legacy:  # an older ComfyUI has none of these
+            mm.register_ephemeral_model = self.ephemeral.append
             mm.unload_model_and_clones = self.unload_model_and_clones
             mm.cleanup_ephemeral_models = self.cleanup_ephemeral_models
         utils = types.ModuleType("comfy.utils")
@@ -169,7 +169,9 @@ class FakeComfy:
         self._maybe_fail("sample")
         if model.name not in self.loaded:
             self.loaded.append(model.name)
-        self.mm.register_ephemeral_model(FakeState(model))
+        register = getattr(self.mm, "register_ephemeral_model", None)
+        if register is not None:
+            register(FakeState(model))
         return ({"samples": (model.name, rest[0])},)
 
     def decode(self, vae, latent):
@@ -235,7 +237,7 @@ class TestOrder:
         render_models(PLANS, inputs(positives=("P1", "P2", None, "P4")))
         unload = [
             "cleanup_ephemeral_models",
-            "unload_all_models",
+            "unload_model_and_clones",
             "cleanup_models",
             "soft_empty_cache",
         ]
@@ -311,7 +313,7 @@ class TestOutputs:
         with pytest.raises(ValueError, match=r"K/b.safetensors.*positive_2"):
             render_models(PLANS, inputs(positives=("P1", "P2", None, None)))
         assert comfy_fakes.names()[-3:] == [
-            "unload_all_models",
+            "unload_model_and_clones",
             "cleanup_models",
             "soft_empty_cache",
         ]
@@ -326,6 +328,40 @@ class TestOutputs:
         with pytest.raises(ValueError, match="batch size 1, not 2"):
             render_models(PLANS, inputs(latent=latent))
         assert comfy_fakes.calls == []
+
+
+class TestUnload:
+    def test_only_the_model_and_its_clones_on_every_device(self, comfy_fakes):
+        render_models(PLANS, inputs(lora="/l/c", skip=("22", "")))
+        unloads = [c for c in comfy_fakes.calls if c[0].startswith("unload")]
+        assert unloads == [
+            ("unload_model_and_clones", "/k/a.safetensors", True),
+            ("unload_model_and_clones", "/k/b.safetensors", True),
+        ]
+        assert comfy_fakes.loaded == ["vae"]
+
+    def test_the_previous_model_is_gone_at_the_next_load(self, comfy_fakes):
+        render_models(PLANS, inputs(lora="/l/c", skip=("22", "")))
+        assert comfy_fakes.alive_at_load == [[], []]
+        assert len(comfy_fakes.models) == 6  # loaded, LoRA, SLG per file
+
+    def test_nothing_is_evicted_when_loading_fails(self, comfy_fakes):
+        comfy_fakes.fail["load"] = OSError("bad header")
+        with pytest.raises(RuntimeError):
+            render_models(PLANS, inputs())
+        assert comfy_fakes.names() == [
+            "load",
+            "cleanup_ephemeral_models",
+            "cleanup_models",
+            "soft_empty_cache",
+        ]
+        assert comfy_fakes.loaded == ["vae"]
+
+    def test_an_older_comfy_unloads_everything(self, monkeypatch):
+        fakes = FakeComfy(monkeypatch, legacy=True)
+        render_models(PLANS, inputs())
+        assert fakes.names().count("unload_all_models") == 2
+        assert fakes.alive_at_load == [[], []]
 
 
 class TestEphemeralStates:

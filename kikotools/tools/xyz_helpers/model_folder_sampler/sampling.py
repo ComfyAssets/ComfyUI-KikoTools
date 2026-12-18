@@ -178,8 +178,9 @@ def _render(
         ) from error
     finally:
         _release_states(comfy)
+        _unload_model(model, comfy)
         del model
-        _unload(comfy)
+        _free(comfy)
 
 
 def _release_states(comfy: _Comfy) -> None:
@@ -193,9 +194,24 @@ def _release_states(comfy: _Comfy) -> None:
         cleanup()
 
 
-def _unload(comfy: _Comfy) -> None:
-    """Free the model before the next one, so memory holds one at a time."""
-    comfy.model_management.unload_all_models()
+def _unload_model(model: Any, comfy: _Comfy) -> None:
+    """Unload this model and its clones on every device, and nothing else.
+
+    A resident VAE or another branch's model stays loaded. Nothing loaded
+    when loading failed, so there is nothing to unload. Older ComfyUI,
+    without unload_model_and_clones, unloads every model.
+    """
+    if model is None:
+        return
+    unload = getattr(comfy.model_management, "unload_model_and_clones", None)
+    if unload is None:
+        comfy.model_management.unload_all_models()
+    else:
+        unload(model, all_devices=True)
+
+
+def _free(comfy: _Comfy) -> None:
+    """Free what the model left, so memory holds one model at a time."""
     comfy.model_management.cleanup_models()
     gc.collect()
     comfy.model_management.soft_empty_cache()
