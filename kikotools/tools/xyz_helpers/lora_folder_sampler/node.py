@@ -3,9 +3,8 @@
 import hashlib
 import json
 import os
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Tuple
 
-from ....base.allowed_folders import FolderNotAllowedError
 from ....base.base_node import ComfyAssetsBaseNode
 from ...sampler_combo.logic import SAMPLERS, SCHEDULERS
 from .logic import list_candidates, list_loras, plan_tiles
@@ -210,17 +209,21 @@ class KikoLoraFolderSamplerNode(ComfyAssetsBaseNode):
 
     @classmethod
     def IS_CHANGED(cls, folder: str = "", **kwargs):
-        """Run again when the LoRAs in the folder change, not only the inputs."""
-        listing: List[Tuple[str, float]] = []
+        """
+        Run again when the LoRAs in the folder change, not only the inputs.
+
+        When the folder cannot be listed this gives NaN, which never equals
+        itself, so the node runs and sample() reports the error.
+        """
         try:
-            for file in list_candidates(
+            files = list_candidates(
                 str(folder),
                 kwargs.get("include_pattern", "") or "",
                 kwargs.get("exclude_pattern", "") or "",
-            ):
-                listing.append((file.name, _mtime(file.path)))
-        except FolderNotAllowedError:  # sample() tells the user
-            pass
+            )
+        except Exception:  # noqa: BLE001 - sample() tells the user
+            return float("nan")
+        listing = [(file.name, _mtime(file.path)) for file in files]
         payload = json.dumps({"folder": str(folder), "files": listing})
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

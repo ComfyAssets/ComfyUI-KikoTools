@@ -161,3 +161,17 @@ class TestIsChanged:
             folder="run", include_pattern="000001"
         )
         assert all_files != some
+
+    def test_a_bad_regex_does_not_raise(self, run_folder):
+        assert KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", include_pattern="(")
+
+    def test_any_error_reruns_so_sample_can_report_it(self, run_folder, monkeypatch):
+        def broken(*args):
+            raise OSError("disk went away")
+
+        monkeypatch.setattr(node_module, "list_candidates", broken)
+        value = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
+        assert value != value  # NaN: never equal, so the node runs again
+
+    def test_a_file_gone_meanwhile_still_hashes(self, tmp_path):
+        assert node_module._mtime(str(tmp_path / "gone.safetensors")) == -1.0
