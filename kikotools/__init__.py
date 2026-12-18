@@ -40,6 +40,7 @@ from .tools.width_height_selector import WidthHeightSelectorNode
 from .tools.width_height_to_vec2 import WidthHeightToVec2Node
 from .tools.xyz_helpers import (
     FluxSamplerParamsNode,
+    KikoLoraFolderSamplerNode,
     LoRAFolderBatchNode,
     PlotParametersNode,
     SamplerSelectHelperNode,
@@ -83,6 +84,7 @@ NODE_CLASS_MAPPINGS = {
     "FluxSamplerParams": FluxSamplerParamsNode,
     "PlotParameters+": PlotParametersNode,
     "LoRAFolderBatch": LoRAFolderBatchNode,
+    "KikoLoraFolderSampler": KikoLoraFolderSamplerNode,
     "CheckpointFolderIterator": CheckpointFolderIteratorNode,
     "KikoModelSettings": ModelRecommendedSettingsNode,
     "ModelCompareSheet": ModelCompareSheetNode,
@@ -128,6 +130,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "FluxSamplerParams": "Flux Sampler Parameters",
     "PlotParameters+": "Plot Parameters",
     "LoRAFolderBatch": "LoRA Folder Batch",
+    "KikoLoraFolderSampler": "Kiko LoRA Folder Sampler",
     "CheckpointFolderIterator": "Checkpoint Folder Iterator",
     "KikoModelSettings": "Model Recommended Settings",
     "ModelCompareSheet": "Model Compare Sheet",
