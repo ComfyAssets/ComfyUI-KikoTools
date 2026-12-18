@@ -515,3 +515,8 @@ class TestProxy:
                 "http://inside.example/x.bin", str(tmp_path)
             )
         assert internet.connections == []
+
+
+def test_tls_needs_version_1_2_or_newer():
+    context = net._tls_context()
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
