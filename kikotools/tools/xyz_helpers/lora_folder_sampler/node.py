@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from ....base.base_node import ComfyAssetsBaseNode
 from ...sampler_combo.logic import SAMPLERS, SCHEDULERS
@@ -208,19 +208,21 @@ class KikoLoraFolderSamplerNode(ComfyAssetsBaseNode):
         return (images, "\n".join(tile.label for tile in tiles), len(tiles))
 
     @classmethod
-    def IS_CHANGED(cls, folder: str = "", **kwargs):
+    def IS_CHANGED(cls, folder: Optional[str] = "", **kwargs):
         """
         Run again when the LoRAs in the folder change, not only the inputs.
 
         When the folder cannot be listed this gives NaN, which never equals
-        itself, so the node runs and sample() reports the error.
+        itself, so the node runs and sample() reports the error. ComfyUI
+        passes None for a linked input here; its value is unknown until the
+        run, so that gives NaN too, without scanning.
         """
+        include = kwargs.get("include_pattern", "")
+        exclude = kwargs.get("exclude_pattern", "")
+        if folder is None or include is None or exclude is None:
+            return float("nan")
         try:
-            files = list_candidates(
-                str(folder),
-                kwargs.get("include_pattern", "") or "",
-                kwargs.get("exclude_pattern", "") or "",
-            )
+            files = list_candidates(str(folder), include, exclude)
         except Exception:  # noqa: BLE001 - sample() tells the user
             return float("nan")
         listing = [(file.name, _mtime(file.path)) for file in files]

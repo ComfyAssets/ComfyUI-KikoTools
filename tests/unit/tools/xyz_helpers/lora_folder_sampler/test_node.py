@@ -1,5 +1,7 @@
 """The LoRA Folder Sampler node's interface: inputs, outputs, registration, errors."""
 
+import os
+
 import pytest
 
 from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
@@ -172,6 +174,36 @@ class TestIsChanged:
         monkeypatch.setattr(node_module, "list_candidates", broken)
         value = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
         assert value != value  # NaN: never equal, so the node runs again
+
+    def test_a_changed_mtime_changes_it(self, run_folder):
+        target = run_folder / "my-character-000002.safetensors"
+        before = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
+        stat = target.stat()
+        os.utime(target, (stat.st_atime, stat.st_mtime + 60))
+        assert before != KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
+
+    @pytest.mark.parametrize(
+        "linked",
+        [
+            {"folder": None},
+            {"folder": "run", "include_pattern": None},
+            {"folder": "run", "exclude_pattern": None},
+        ],
+    )
+    def test_a_linked_input_reruns_without_scanning(
+        self, run_folder, monkeypatch, linked
+    ):
+        # ComfyUI passes None for a linked input to IS_CHANGED: the value is
+        # unknown, so the folder cannot be hashed and the node must run.
+        scans = []
+        monkeypatch.setattr(
+            node_module, "list_candidates", lambda *args: scans.append(args) or []
+        )
+        first = KikoLoraFolderSamplerNode.IS_CHANGED(**linked)
+        second = KikoLoraFolderSamplerNode.IS_CHANGED(**linked)
+        assert scans == []
+        assert first != first and second != second
+        assert first != second
 
     def test_a_file_gone_meanwhile_still_hashes(self, tmp_path):
         assert node_module._mtime(str(tmp_path / "gone.safetensors")) == -1.0
