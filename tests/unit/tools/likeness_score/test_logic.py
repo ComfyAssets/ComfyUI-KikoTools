@@ -826,7 +826,7 @@ def test_the_band_is_dark_with_light_text():
 
 
 def test_every_band_has_the_same_height_and_its_own_text():
-    images = torch.rand(2, 64, 64, 3)
+    images = torch.rand(1, 64, 64, 3).repeat(2, 1, 1, 1)
 
     plain, tiles = labelled(images, ["a", "a much longer label"])
 
@@ -875,8 +875,5 @@ def test_the_outline_covers_the_band_sides_but_not_its_text(size):
     inside = band_rows(tiles[0], plain, images)[:, covered:-covered]
     whole = band_rows(unframed[0], plain, images)
 
-    def text_pixels(area):
-        return area[(area - whole[-1, 0]).abs().amax(dim=-1) > 0.01]
-
-    assert len(text_pixels(whole)) > 0
-    assert torch.equal(text_pixels(inside), text_pixels(whole))
+    assert (whole - whole[-1, 0]).abs().amax().item() > 0.3  # the text
+    assert torch.equal(inside, whole[:, covered:-covered])

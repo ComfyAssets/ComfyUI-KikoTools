@@ -52,9 +52,8 @@ def test_the_cut_keeps_the_longest_prefix_that_fits():
 
 
 def test_trailing_spaces_go_before_the_ellipsis():
-    text, _ = logic.fit_text("aaaa " + "b" * 400, 60, 4)
-
-    assert not text[: -len(logic.ELLIPSIS)].endswith(" ")
+    # One unit per character: "aaaa " plus the ellipsis is exactly 6 wide.
+    assert logic._cut("aaaa bbbb", 6, len) == "aaaa" + logic.ELLIPSIS
 
 
 @pytest.mark.parametrize("width", [-5, 0, 1])

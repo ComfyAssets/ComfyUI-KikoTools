@@ -325,7 +325,7 @@ def test_show_labels_is_the_last_input_and_off_by_default():
 
 
 @pytest.mark.parametrize("labels", [None, "photo\nepoch 1"])
-def test_show_labels_puts_the_names_above(scored, labels):
+def test_show_labels_forwards_the_given_or_fallback_names(scored, labels):
     scored["scores"] = [0.5, 0.2]
     images = torch.rand(2, 64, 64, 3)
 
