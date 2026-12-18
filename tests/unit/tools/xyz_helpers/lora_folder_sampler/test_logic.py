@@ -128,13 +128,14 @@ class TestListLoras:
     def test_natural_order_inside_a_loras_folder(self, comfy):
         run = lora_root(comfy) / "my-character"
         for n in (10, 2, 1):
-            write(run, f"my-character-{n:06d}.safetensors", bytes([n]))
+            write(run, f"my-character-{n}.safetensors", bytes([n]))
         write(run, "notes.txt")
         names = [f.name for f in list_loras("my-character", 1, "", "")]
+        # Unpadded on purpose: sorted as text, "10" would come before "2".
         assert names == [
-            "my-character/my-character-000001.safetensors",
-            "my-character/my-character-000002.safetensors",
-            "my-character/my-character-000010.safetensors",
+            "my-character/my-character-1.safetensors",
+            "my-character/my-character-2.safetensors",
+            "my-character/my-character-10.safetensors",
         ]
 
     def test_filters_then_duplicates_then_every_nth(self, comfy):
