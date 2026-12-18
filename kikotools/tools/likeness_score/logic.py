@@ -8,7 +8,7 @@ style.py; here they are only shown.
 """
 
 import math
-from typing import Any, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -320,9 +320,26 @@ def fit_text(text: str, width: float, size: int) -> Tuple[str, Any]:
         font = ImageFont.load_default(size=size)
     if measure.textlength(text, font=font) <= width:
         return text, font
-    while text and measure.textlength(text + ELLIPSIS, font=font) > width:
-        text = text[:-1]
-    return text.rstrip() + ELLIPSIS, font
+    return _cut(text, width, lambda part: measure.textlength(part, font=font)), font
+
+
+def _cut(text: str, width: float, length: Callable[[str], float]) -> str:
+    """
+    The longest prefix that fits with "…" after it, found by halving.
+
+    The measurements grow with log(len(text)), not len(text). Too narrow
+    for the ellipsis alone, nothing is drawn.
+    """
+    if length(ELLIPSIS) > width:
+        return ""
+    fits, too_long = 0, len(text)
+    while too_long - fits > 1:
+        middle = (fits + too_long) // 2
+        if length(text[:middle] + ELLIPSIS) <= width:
+            fits = middle
+        else:
+            too_long = middle
+    return text[:fits].rstrip() + ELLIPSIS
 
 
 def _draw_band(name: str, width: int, height: int, frame: int = 0) -> np.ndarray:
