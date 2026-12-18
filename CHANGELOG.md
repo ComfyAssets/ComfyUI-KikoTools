@@ -15,6 +15,9 @@
 - A LoRA (model strength) and skip-layer guidance can be put on every model.
 - Only `.safetensors` files are loaded; other model files are listed as
   skipped. The folder follows the same rules as Checkpoint Folder Iterator.
+- An include or exclude pattern that is not a valid regex stops the run
+  before any model loads, with an error that names the field. Checkpoint
+  Folder Iterator logs it and leaves the files unfiltered.
 - A node that uses the images or labels of an unconnected prompt does not run,
   and neither do the nodes after it, with a message that names the prompt.
   Branches that use only connected prompts still finish.

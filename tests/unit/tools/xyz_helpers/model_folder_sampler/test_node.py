@@ -245,6 +245,16 @@ class TestSample:
         with pytest.raises(ValueError, match="No diffusion models"):
             run(exclude_pattern="m-")
 
+    @pytest.mark.parametrize("field", ["include_pattern", "exclude_pattern"])
+    def test_a_malformed_pattern_loads_no_model(self, folder, monkeypatch, field):
+        fakes = FakeComfy(monkeypatch)
+        with pytest.raises(ValueError, match=f"^{field} "):
+            run(**{field: "m-("})
+        assert fakes.names().count("load") == 0
+
+    def test_a_malformed_pattern_reruns_the_node(self, folder):
+        assert math.isnan(NODE.IS_CHANGED(folder="Moss", include_pattern="["))
+
     def test_a_whole_run_through_comfy(self, folder, monkeypatch):
         fakes = FakeComfy(monkeypatch)
         out = run(positive_2="P2", steps=4)

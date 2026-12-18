@@ -48,7 +48,8 @@ model of the sheet.
 | `label_prefix` | STRING | "" | Text in front of every label |
 
 The patterns see the file name with its subfolder, relative to the diffusion_models folder, as in Checkpoint Folder
-Iterator.
+Iterator. Unlike there, a pattern that is not a valid regex is an error that names the field, raised before any model
+is loaded, so a typo cannot start a sweep of the whole folder.
 
 ## Outputs
 | Name | Type | Description |

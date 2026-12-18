@@ -1,6 +1,7 @@
 """Which models a Kiko Model Folder Sampler run renders, with which settings."""
 
 import os
+import re
 from typing import Any, Callable, Dict, List, NamedTuple, Tuple
 
 from ....base.model_folders import filter_by_pattern, scan_model_entries
@@ -53,6 +54,18 @@ def _filtered(
     return [(name, path) for name, path in entries if name in keep]
 
 
+def _check_pattern(field: str, pattern: str) -> None:
+    """Raise if the pattern is not a valid regex, instead of not filtering."""
+    if not pattern:
+        return
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        raise ValueError(
+            f"{field} '{pattern}' is not a valid regex: {error}"
+        ) from error
+
+
 def list_models(folder: str, include_pattern: str, exclude_pattern: str) -> Listing:
     """
     The .safetensors models of the folder in natural order, after the patterns.
@@ -61,9 +74,13 @@ def list_models(folder: str, include_pattern: str, exclude_pattern: str) -> List
     listed as skipped.
 
     Raises:
+        ValueError: For a pattern that is not a valid regex, naming its field.
+            Checked first: a broken filter would otherwise select every model.
         FolderNotAllowedError: For a folder outside the diffusion_models roots
             and the allowed folders. Nothing on disk is looked at in that case.
     """
+    _check_pattern("include_pattern", include_pattern)
+    _check_pattern("exclude_pattern", exclude_pattern)
     models = _filtered(folder, LOADED_EXTENSIONS, include_pattern, exclude_pattern)
     skipped = _filtered(folder, SKIPPED_EXTENSIONS, include_pattern, exclude_pattern)
     return Listing(

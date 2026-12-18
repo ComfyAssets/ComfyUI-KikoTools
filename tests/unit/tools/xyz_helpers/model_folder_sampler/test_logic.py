@@ -81,6 +81,20 @@ class TestListModels:
     def test_a_missing_folder_has_no_models(self, comfy):
         assert list_models("missing", "", "") == ([], [])
 
+    @pytest.mark.parametrize("field", ["include_pattern", "exclude_pattern"])
+    def test_a_malformed_pattern_names_its_field(self, models, field):
+        patterns = {"include_pattern": "", "exclude_pattern": ""}
+        patterns[field] = "["
+        with pytest.raises(ValueError, match=rf"^{field} '\[' is not a valid regex: "):
+            list_models("Krea2", **patterns)
+
+    def test_a_malformed_pattern_fails_before_the_folder_is_checked(self, comfy):
+        with pytest.raises(ValueError, match="include_pattern"):
+            list_models("/not/allowed", "(", "")
+
+    def test_empty_patterns_are_no_filter(self, models):
+        assert list_models("Krea2", "", "") == list_models("Krea2", ".*", "$^")
+
 
 class TestLabels:
     @pytest.mark.parametrize(
