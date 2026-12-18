@@ -7,7 +7,9 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from ...base.allowed_folders import allowed_folders, resolve_in
 from ...base.base_node import ComfyAssetsBaseNode
+from ...base.model_folders import names_a_place, registered_folders
 from ..sampler_combo.logic import SAMPLERS, SCHEDULERS
 from .logic import find_sidecar, map_sampler, resolve, sources_from_sidecar
 
@@ -15,23 +17,27 @@ logger = logging.getLogger(__name__)
 
 OVERRIDES_FILE = os.path.join("kikotools", "model_settings.json")
 LM_APP_NAME = "ComfyUI-LoRA-Manager"
+MODEL_KEYS = ("diffusion_models", "checkpoints")
 MODEL_EXTENSIONS = (".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".sft")
 
 
 def model_paths(model_name: str) -> List[str]:
     """Absolute paths the name may refer to, across the model folders.
 
-    An absolute path (Checkpoint Folder Iterator allows folders outside the
-    model roots) is only used when it is an existing model file, so the node
-    never reads sidecars next to arbitrary paths.
+    An absolute path is only used when it is an existing model file in a model
+    folder or an allowed folder, so the node never reads sidecars next to
+    arbitrary paths.
     """
-    if os.path.isabs(model_name):
-        is_model = model_name.lower().endswith(MODEL_EXTENSIONS)
-        return [model_name] if is_model and os.path.isfile(model_name) else []
+    if names_a_place(model_name):
+        if not model_name.lower().endswith(MODEL_EXTENSIONS):
+            return []
+        roots = [root for key in MODEL_KEYS for root in registered_folders(key)]
+        real = resolve_in(model_name, [*roots, *allowed_folders()])
+        return [real] if real and os.path.isfile(real) else []
     import folder_paths
 
     paths = []
-    for key in ("diffusion_models", "checkpoints"):
+    for key in MODEL_KEYS:
         path = folder_paths.get_full_path(key, model_name)
         if path and path not in paths:
             paths.append(path)

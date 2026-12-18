@@ -2,12 +2,15 @@
 
 import os
 import json
+import stat
 import torch
 import math
 import numpy as np
 import torch.nn.functional as F
 from PIL import Image, ImageOps
-from typing import Tuple, Dict, Any, List, Optional, Iterable
+from typing import Callable, Tuple, Dict, Any, List, Optional, Iterable, Sequence
+
+from ...base.allowed_folders import AllowedFolder, leads_outside, resolve_in
 
 
 def get_supported_extensions() -> Dict[str, List[str]]:
@@ -19,106 +22,53 @@ def get_supported_extensions() -> Dict[str, List[str]]:
     }
 
 
-def resolve_path(path: Any) -> Optional[str]:
-    """Resolve a user supplied path with realpath (symlinks and ``..``).
+def has_media_extension(path: str, kinds: Iterable[str] = ("image",)) -> bool:
+    """Whether a file name ends like a media file of the given kinds.
 
-    Returns None for anything that is not a usable non-empty string.
+    ``kinds`` are keys of get_supported_extensions(). Check the resolved path, so a
+    link named ``x.png`` that points at another kind of file is refused.
     """
-    if not isinstance(path, str) or not path or "\0" in path:
-        return None
-    return os.path.realpath(path)
-
-
-def is_within_roots(path: Any, roots: Iterable[Any]) -> bool:
-    """Return True if the resolved path is inside (or equal to) one of the roots.
-
-    Uses os.path.commonpath on realpath-resolved values, so sibling
-    directories sharing a string prefix, ``..`` and symlinks cannot escape.
-    """
-    real = resolve_path(path)
-    if real is None:
-        return False
-    for root in roots:
-        real_root = resolve_path(root)
-        if real_root is None:
-            continue
-        try:
-            if os.path.commonpath([real, real_root]) == real_root:
-                return True
-        except ValueError:  # different drives / mixed absolute and relative
-            continue
-    return False
-
-
-def is_too_broad_root(path: Any, home: Optional[str] = None) -> bool:
-    """Return True if path is unusable or too broad to be a saved root.
-
-    Refuses filesystem/drive roots, the home directory itself and any
-    ancestor of it (e.g. /home), since those would expose every media file
-    a user owns. Folders inside home are fine.
-    """
-    real = resolve_path(path)
-    if real is None:
-        return True
-    if os.path.dirname(real) == real:  # "/" or a drive root like "C:\\"
-        return True
-    real_home = os.path.realpath(home or os.path.expanduser("~"))
-    try:
-        return os.path.commonpath([real, real_home]) == real
-    except ValueError:  # different drives
-        return False
-
-
-def is_allowed_media_path(
-    path: Any, roots: Iterable[Any], kinds: Iterable[str] = ("image",)
-) -> bool:
-    """Return True if path is a media file of the given kinds inside a root.
-
-    ``kinds`` are keys of get_supported_extensions() (image/video/audio).
-    The extension is checked on the resolved path so a symlink named
-    ``x.png`` pointing at a non-media file is refused.
-    """
-    real = resolve_path(path)
-    if real is None:
-        return False
     extensions = get_supported_extensions()
-    allowed = {e for k in kinds for e in extensions.get(k, [])}
-    if os.path.splitext(real)[1].lower() not in allowed:
-        return False
-    return is_within_roots(real, roots)
+    wanted = {e for kind in kinds for e in extensions.get(kind, [])}
+    return os.path.splitext(path)[1].lower() in wanted
 
 
-def is_allowed_image_path(path: Any, roots: Iterable[Any]) -> bool:
-    """Return True if path is an image file located inside one of the roots."""
-    return is_allowed_media_path(path, roots, ("image",))
+def resolve_media(
+    path: Any, folders: Sequence[AllowedFolder], kinds: Iterable[str] = ("image",)
+) -> Optional[str]:
+    """The real path of a media file inside an allowed folder, else None."""
+    real = resolve_in(path, folders)
+    return real if real and has_media_extension(real, kinds) else None
 
 
-def list_subdirectories(path: str, limit: int = 50) -> List[str]:
-    """List sub-directory paths (never files) for the folder picker.
+def list_subdirectories(
+    path: str, folders: Sequence[AllowedFolder], limit: int = 50
+) -> List[str]:
+    """Folder paths that complete what was typed, inside the allowed folders only.
 
-    If ``path`` ends with a separator, its child directories are returned;
-    otherwise sibling directories whose name starts with the last component.
-    May raise PermissionError.
+    With a separator at the end these are the folders in ``path``; otherwise the ones
+    next to it whose name starts with the last part. Empty for any other place, which
+    is then not looked at.
     """
     if path.endswith(os.sep) or (os.name == "nt" and path.endswith("/")):
-        parent_dir, prefix = path, ""
+        parent, prefix = path, ""
     else:
-        parent_dir = os.path.dirname(path)
-        prefix = os.path.basename(path).lower()
-        if not parent_dir:
-            return []
-
-    if not os.path.isdir(parent_dir):
+        parent, prefix = os.path.split(path)
+    real_parent = resolve_in(parent, folders)
+    if real_parent is None or not os.path.isdir(real_parent):
         return []
 
-    dirs = [
-        os.path.join(parent_dir, entry)
-        for entry in os.listdir(parent_dir)
-        if entry.lower().startswith(prefix)
-        and os.path.isdir(os.path.join(parent_dir, entry))
-    ]
-    dirs.sort(key=lambda x: x.lower())
-    return dirs[:limit]
+    names = []
+    for name in os.listdir(real_parent):
+        entry = os.path.join(real_parent, name)
+        if (
+            name.lower().startswith(prefix.lower())
+            and not leads_outside(entry, folders)
+            and os.path.isdir(entry)
+        ):
+            names.append(name)
+    names.sort(key=str.lower)
+    return [os.path.join(parent, name) for name in names[:limit]]
 
 
 def load_image_from_path(path: str) -> Tuple[torch.Tensor, Dict[str, Any]]:
@@ -171,6 +121,26 @@ def load_image_from_path(path: str) -> Tuple[torch.Tensor, Dict[str, Any]]:
     return image_tensor, metadata
 
 
+def _media_type(name: str, show_videos: bool, show_audio: bool) -> Optional[str]:
+    """image, video or audio for a file the gallery shows, else None."""
+    shown = {"image": True, "video": show_videos, "audio": show_audio}
+    for kind, is_shown in shown.items():
+        if is_shown and has_media_extension(name, (kind,)):
+            return kind
+    return None
+
+
+def _sort_items(items: List[Dict[str, Any]], sort_by: str, sort_order: str) -> None:
+    """Sort by name, date or size, with the folders first."""
+    keys: Dict[str, Callable[[Dict[str, Any]], Any]] = {
+        "date": lambda item: item["mtime"],
+        "size": lambda item: item["size"],
+    }
+    key = keys.get(sort_by, lambda item: item["name"].lower())
+    items.sort(key=key, reverse=sort_order == "desc")
+    items.sort(key=lambda item: item["type"] != "dir")
+
+
 def scan_directory(
     directory: str,
     show_videos: bool = False,
@@ -178,9 +148,10 @@ def scan_directory(
     sort_by: str = "name",
     sort_order: str = "asc",
     hide_dot_folders: bool = True,
+    folders: Sequence[AllowedFolder] = (),
 ) -> List[Dict[str, Any]]:
     """
-    Scan a directory for supported media files.
+    List a directory's folders and supported media files.
 
     Args:
         directory: Directory path to scan
@@ -189,6 +160,7 @@ def scan_directory(
         sort_by: Sort criteria ('name', 'date', 'size')
         sort_order: Sort order ('asc', 'desc')
         hide_dot_folders: Hide folders starting with a dot
+        folders: The allowed folders; a link out of all of them is left out
 
     Returns:
         List of file information dictionaries
@@ -196,149 +168,34 @@ def scan_directory(
     if not os.path.isdir(directory):
         raise NotADirectoryError(f"Not a directory: {directory}")
 
-    extensions = get_supported_extensions()
     items = []
-
-    for item in os.listdir(directory):
-        # Skip dot folders/files if hide_dot_folders is enabled
-        if hide_dot_folders and item.startswith("."):
+    for name in os.listdir(directory):
+        if hide_dot_folders and name.startswith("."):
             continue
-
-        full_path = os.path.join(directory, item)
-
-        try:
-            stats = os.stat(full_path)
-            item_data = {
-                "path": full_path,
-                "name": item,
-                "mtime": stats.st_mtime,
-                "size": stats.st_size,
-            }
-
-            if os.path.isdir(full_path):
-                items.append({**item_data, "type": "dir"})
-            else:
-                ext = os.path.splitext(item)[1].lower()
-                item_type = None
-
-                if ext in extensions["image"]:
-                    item_type = "image"
-                elif show_videos and ext in extensions["video"]:
-                    item_type = "video"
-                elif show_audio and ext in extensions["audio"]:
-                    item_type = "audio"
-
-                if item_type:
-                    items.append({**item_data, "type": item_type})
-
-        except (PermissionError, FileNotFoundError):
+        full_path = os.path.join(directory, name)
+        if leads_outside(full_path, folders):
             continue
-
-    # Sort items
-    reverse = sort_order == "desc"
-    if sort_by == "date":
-        items.sort(key=lambda x: x["mtime"], reverse=reverse)
-    elif sort_by == "size":
-        items.sort(key=lambda x: x.get("size", 0), reverse=reverse)
-    else:  # name
-        items.sort(key=lambda x: x["name"].lower(), reverse=reverse)
-
-    # Directories first
-    items.sort(key=lambda x: x["type"] != "dir")
-
-    return items
-
-
-def search_files(
-    root_directory: str,
-    query: str,
-    show_videos: bool = False,
-    show_audio: bool = False,
-    max_results: int = 100,
-) -> List[Dict[str, Any]]:
-    """
-    Recursively search for files matching the query.
-
-    Args:
-        root_directory: Root directory to start search
-        query: Search query (case-insensitive filename match)
-        show_videos: Include video files
-        show_audio: Include audio files
-        max_results: Maximum number of results to return
-
-    Returns:
-        List of file information dictionaries
-    """
-    if not os.path.isdir(root_directory):
-        raise NotADirectoryError(f"Not a directory: {root_directory}")
-
-    if not query or len(query.strip()) == 0:
-        return []
-
-    extensions = get_supported_extensions()
-    results = []
-    query_lower = query.lower().strip()
-
-    def search_recursive(directory: str) -> None:
-        """Recursively search directory."""
-        if len(results) >= max_results:
-            return
-
         try:
-            items = os.listdir(directory)
-        except (PermissionError, FileNotFoundError):
-            return
-
-        for item in items:
-            if len(results) >= max_results:
-                break
-
-            full_path = os.path.join(directory, item)
-
-            try:
-                # Check if item name matches query
-                if query_lower not in item.lower():
-                    # If directory, search inside
-                    if os.path.isdir(full_path):
-                        search_recursive(full_path)
-                    continue
-
-                stats = os.stat(full_path)
-                item_data = {
+            info = os.stat(full_path)
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            item_type: Optional[str] = "dir"
+        else:
+            item_type = _media_type(name, show_videos, show_audio)
+        if item_type:
+            items.append(
+                {
                     "path": full_path,
-                    "name": item,
-                    "directory": directory,
-                    "mtime": stats.st_mtime,
-                    "size": stats.st_size,
+                    "name": name,
+                    "mtime": info.st_mtime,
+                    "size": info.st_size,
+                    "type": item_type,
                 }
+            )
 
-                if os.path.isdir(full_path):
-                    results.append({**item_data, "type": "dir"})
-                    # Continue searching inside matching directories
-                    search_recursive(full_path)
-                else:
-                    ext = os.path.splitext(item)[1].lower()
-                    item_type = None
-
-                    if ext in extensions["image"]:
-                        item_type = "image"
-                    elif show_videos and ext in extensions["video"]:
-                        item_type = "video"
-                    elif show_audio and ext in extensions["audio"]:
-                        item_type = "audio"
-
-                    if item_type:
-                        results.append({**item_data, "type": item_type})
-
-            except (PermissionError, FileNotFoundError):
-                continue
-
-    search_recursive(root_directory)
-
-    # Sort by name
-    results.sort(key=lambda x: x["name"].lower())
-
-    return results
+    _sort_items(items, sort_by, sort_order)
+    return items
 
 
 def create_empty_tensor() -> torch.Tensor:

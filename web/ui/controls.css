@@ -66,6 +66,8 @@
 .ca-image-browser .ca-browser-header span { font-size: 10px; color: var(--ca-muted); }
 .ca-image-browser :where(.kiko-controls, .ca-sort, .ca-gallery-tools) { display: flex; align-items: center; gap: 7px; min-inline-size: 0; flex-shrink: 0; }
 .ca-image-browser .kiko-path-presets { flex: 1; inline-size: 60px; }
+.ca-image-browser .ca-folders { flex-shrink: 0; }
+.ca-image-browser .ca-folder-hint { margin: 4px 0 0; font-size: 11px; color: var(--ca-muted); overflow-wrap: anywhere; }
 .ca-image-browser .ca-path-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; margin-block-start: 4px; }
 .ca-image-browser .kiko-path-input-wrapper { position: relative; min-inline-size: 0; }
 .ca-image-browser .kiko-path-input { inline-size: 100%; }
@@ -92,15 +94,17 @@
 .ca-image-browser .ca-browser-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--ca-muted); }
 .ca-image-browser .kiko-pagination { display: flex; flex-wrap: wrap; gap: 4px; }
 .ca-image-browser .kiko-pagination button { font-size: 11px; min-inline-size: 30px; padding-inline: 5px; }
-.ca-image-browser .ca-selection { border-block-start: 1px solid var(--ca-line); padding-block-start: 8px; }
+.ca-image-browser .ca-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-block-start: 1px solid var(--ca-line); padding-block-start: 8px; }
+.ca-image-browser .ca-selection > div { min-inline-size: 0; }
+.ca-image-browser .ca-selection button { flex-shrink: 0; }
+.ca-image-browser .ca-pick-notice { margin: 0; padding: 8px 10px; border: 1px solid var(--ca-error); border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; color: var(--ca-error-text); background: var(--ca-error-bg); }
 .ca-image-browser .ca-selection strong { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .ca-tools .ca-range { display: flex; align-items: center; gap: 10px; flex-shrink: 0; color: var(--ca-muted); font-size: 11px; }
 .ca-tools .ca-range input[type="range"] { flex: 1; inline-size: 60px; min-inline-size: 0; margin: 0; padding: 0; border: 0; min-block-size: 30px; cursor: pointer; }
 .ca-tools .ca-range output { min-inline-size: 44px; font-variant-numeric: tabular-nums; }
 .ca-image-browser .kiko-status-message { padding: 10px; color: var(--ca-muted); border: 1px solid var(--ca-line); border-radius: 5px; font-size: 12px; }
 .ca-image-browser .kiko-status-message[data-state="error"] { color: var(--ca-error-text); background: var(--ca-error-bg); border-color: var(--ca-error); }
-.ca-image-browser .kiko-status-message code { overflow-wrap: anywhere; }
-.ca-image-browser .kiko-status-message button { margin-block-start: 6px; }
+.ca-image-browser .kiko-status-message { overflow-wrap: anywhere; }
 .ca-image-browser .kiko-autocomplete-dropdown { display: none; position: absolute; inset-block-start: 100%; inset-inline: 0; max-block-size: 180px; overflow: auto; background: var(--ca-field); border: 1px solid var(--ca-border); border-radius: 5px; z-index: 10; }
 .ca-image-browser .kiko-autocomplete-dropdown.visible { display: block; }
 .ca-image-browser .kiko-autocomplete-item { display: flex; align-items: center; gap: 7px; padding: 7px; cursor: pointer; }

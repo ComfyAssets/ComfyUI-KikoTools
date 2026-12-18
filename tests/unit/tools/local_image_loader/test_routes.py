@@ -4,13 +4,15 @@ import asyncio
 import json
 import os
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from aiohttp.test_utils import make_mocked_request
 from PIL import Image
 
+from kikotools.base.allowed_folders import NOT_ALLOWED, FolderNotAllowedError
 from kikotools.tools.local_image_loader import node as node_mod
+from tests.conftest import JsonPost
 
 
 def run(coro):
@@ -18,18 +20,14 @@ def run(coro):
 
 
 def req(query=None, body=None):
-    async def _json():
-        if isinstance(body, Exception):
-            raise body
-        return body
-
-    return SimpleNamespace(query=query or {}, json=_json)
+    request = JsonPost(body)
+    request.query = query or {}
+    return request
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
-    root = tmp_path / "root"
-    root.mkdir()
+def env(tmp_path, monkeypatch, comfy):
+    root = comfy.input
     Image.new("RGB", (400, 300), "red").save(root / "a.png")
     Image.new("RGBA", (40, 30), (1, 2, 3, 4)).save(root / "alpha.png")
     (root / "notes.txt").write_text("secret")
@@ -43,54 +41,13 @@ def env(tmp_path, monkeypatch):
     sel = tmp_path / "selections.json"
     monkeypatch.setattr(node_mod, "CONFIG_FILE", str(cfg))
     monkeypatch.setattr(node_mod, "SELECTIONS_FILE", str(sel))
-    monkeypatch.setattr(node_mod, "get_allowed_roots", lambda: [str(root)])
-    return SimpleNamespace(root=root, outside=outside, cfg=cfg, sel=sel, tmp=tmp_path)
+    return SimpleNamespace(
+        root=root, outside=outside, cfg=cfg, sel=sel, tmp=tmp_path, comfy=comfy
+    )
 
 
 def body(resp):
     return json.loads(resp.text)
-
-
-class TestAllowedRoots:
-    def test_combines_saved_and_comfy_dirs(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(node_mod, "CONFIG_FILE", str(tmp_path / "c.json"))
-        node_mod.save_config({"saved_paths": ["/saved", 7, ""]})
-        fp = MagicMock()
-        fp.get_input_directory.return_value = "/in"
-        fp.get_output_directory.return_value = "/out"
-        with patch.dict("sys.modules", {"folder_paths": fp}):
-            roots = node_mod.get_allowed_roots()
-        assert roots == ["/saved", "/in", "/out"]
-
-    def test_folder_paths_unavailable(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(node_mod, "CONFIG_FILE", str(tmp_path / "c.json"))
-        with patch.dict("sys.modules", {"folder_paths": None}):
-            assert node_mod.get_allowed_roots() == []
-
-    def test_folder_paths_non_string_ignored(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(node_mod, "CONFIG_FILE", str(tmp_path / "c.json"))
-        fp = MagicMock()
-        fp.get_input_directory.side_effect = RuntimeError("x")
-        fp.get_output_directory.return_value = MagicMock()
-        with patch.dict("sys.modules", {"folder_paths": fp}):
-            assert node_mod.get_allowed_roots() == []
-
-    def test_too_broad_saved_paths_ignored(self, tmp_path, monkeypatch):
-        # A "/" saved before the guard existed must not keep working.
-        monkeypatch.setattr(node_mod, "CONFIG_FILE", str(tmp_path / "c.json"))
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setenv("USERPROFILE", str(tmp_path))
-        node_mod.save_config(
-            {"saved_paths": [os.path.abspath(os.sep), str(tmp_path), "/saved"]}
-        )
-        with patch.dict("sys.modules", {"folder_paths": None}):
-            assert node_mod.get_allowed_roots() == ["/saved"]
-
-    def test_non_list_saved_paths(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(node_mod, "CONFIG_FILE", str(tmp_path / "c.json"))
-        node_mod.save_config({"saved_paths": "oops"})
-        with patch.dict("sys.modules", {"folder_paths": None}):
-            assert node_mod.get_allowed_roots() == []
 
 
 class TestView:
@@ -283,33 +240,44 @@ class TestImages:
 
 
 class TestListDirectories:
-    def test_empty_path_returns_root(self, env):
-        r = run(node_mod.list_directories(req()))
-        assert body(r)["directories"] == [os.path.abspath(os.sep)] or os.name == "nt"
+    def suggest(self, path):
+        return body(run(node_mod.list_directories(req({"path": str(path)}))))
 
     def test_directories_only_no_files(self, env):
-        r = run(node_mod.list_directories(req({"path": str(env.root) + os.sep})))
-        dirs = body(r)["directories"]
-        assert dirs == [os.path.join(str(env.root) + os.sep, "sub")]
+        typed = str(env.root) + os.sep
+        assert self.suggest(typed) == {"directories": [os.path.join(typed, "sub")]}
 
-    def test_can_browse_outside_roots_names_only(self, env):
-        r = run(node_mod.list_directories(req({"path": str(env.tmp) + os.sep})))
-        assert r.status == 200
-        assert all(os.path.isdir(d) for d in body(r)["directories"])
+    def test_completes_a_name(self, env):
+        (env.root / "Subject").mkdir()
+        got = self.suggest(env.root / "sub")["directories"]
+        assert got == [str(env.root / "sub"), str(env.root / "Subject")]
 
-    def test_nul_byte_returns_empty(self, env):
-        r = run(node_mod.list_directories(req({"path": "a\0b"})))
-        assert body(r)["directories"] == []
+    def test_completes_in_a_listed_folder(self, env):
+        (env.outside / "set").mkdir()
+        assert self.suggest(f"{env.outside}{os.sep}") == {"directories": []}
+        env.comfy.allow(env.outside)
+        got = self.suggest(f"{env.outside}{os.sep}")["directories"]
+        assert got == [os.path.join(f"{env.outside}{os.sep}", "set")]
 
-    def test_permission_error(self, env):
+    def test_every_other_place_gets_the_same_answer(self, env, disk):
+        for path in (
+            "",
+            "a\0b",
+            "relative",
+            os.path.abspath(os.sep),
+            str(env.tmp) + os.sep,
+            str(env.outside) + os.sep,
+            str(env.tmp / "missing") + os.sep,
+            str(env.root),  # its siblings are outside
+        ):
+            disk.seen.clear()
+            assert self.suggest(path) == {"directories": []}, path
+            assert disk.about(env.outside) == [], path
+            assert disk.about("missing") == [], path
+
+    def test_unreadable_folder_gives_nothing(self, env):
         with patch.object(node_mod, "list_subdirectories", side_effect=PermissionError):
-            r = run(node_mod.list_directories(req({"path": "/x/"})))
-        assert body(r) == {"directories": [], "error": "Permission denied"}
-
-    def test_unexpected_error(self, env):
-        with patch.object(node_mod, "list_subdirectories", side_effect=OSError):
-            r = run(node_mod.list_directories(req({"path": "/x/"})))
-        assert body(r)["directories"] == []
+            assert self.suggest(env.root) == {"directories": []}
 
 
 class TestSelectionAndConfig:
@@ -354,53 +322,144 @@ class TestSelectionAndConfig:
             assert r.status == 403
         assert not env.sel.exists()
 
-    def test_saved_paths_roundtrip(self, env):
-        r = run(node_mod.save_paths(req(body={"paths": ["/a", "/b"]})))
-        assert r.status == 200
-        assert body(run(node_mod.get_saved_paths(req()))) == {
-            "saved_paths": ["/a", "/b"]
+    def test_set_selection_unknown_type_400(self, env):
+        payload = {"node_id": 1, "path": str(env.root / "a.png"), "type": "refs"}
+        assert run(node_mod.set_node_selection(req(body=payload))).status == 400
+
+    def test_last_path_only_while_allowed(self, env):
+        def last():
+            return body(run(node_mod.get_last_path(req())))["last_path"]
+
+        assert last() == ""
+        node_mod.save_config({"last_path": str(env.outside)})
+        assert last() == ""
+        env.comfy.allow(env.outside)
+        assert last() == str(env.outside)
+
+    def test_folders_for_the_menu(self, env):
+        env.comfy.allow(env.outside)
+        assert body(run(node_mod.get_allowed_folders(req()))) == {
+            "folders": [str(env.root), str(env.comfy.output), str(env.outside)],
+            "settings_file": "ComfyUI/user/kikotools/allowed_folders.txt",
+            "waiting": 0,
         }
 
-    @pytest.mark.parametrize("payload", [{"paths": "x"}, {"paths": [1]}, [1]])
-    def test_save_paths_bad_input_400(self, env, payload):
-        assert run(node_mod.save_paths(req(body=payload))).status == 400
-
-    @pytest.mark.parametrize("broad", ["root", "home", "home_parent"])
-    def test_save_paths_refuses_too_broad_roots(
-        self, env, monkeypatch, tmp_path, broad
-    ):
-        home = tmp_path / "h" / "user"
-        home.mkdir(parents=True)
-        monkeypatch.setenv("HOME", str(home))
-        monkeypatch.setenv("USERPROFILE", str(home))
-        path = {
-            "root": os.path.abspath(os.sep),
-            "home": str(home),
-            "home_parent": str(home.parent),
-        }[broad]
-        node_mod.save_config({"saved_paths": ["/keep"]})
-        r = run(node_mod.save_paths(req(body={"paths": ["/ok", path]})))
-        assert r.status == 400
-        assert path in body(r)["error"]
-        # Nothing was saved
-        assert node_mod.load_config()["saved_paths"] == ["/keep"]
-
-    def test_save_paths_bad_json_400(self, env):
-        assert run(node_mod.save_paths(req(body=ValueError()))).status == 400
-
-    def test_last_path(self, env):
-        assert body(run(node_mod.get_last_path(req())))["last_path"] == ""
-        node_mod.save_config({"last_path": "/q"})
-        assert body(run(node_mod.get_last_path(req())))["last_path"] == "/q"
+    @pytest.mark.parametrize("handler", ["set_node_selection", "set_node_refs"])
+    def test_posts_come_from_our_own_page(self, env, handler):
+        path = str(env.root / "a.png")
+        payload = {"node_id": 1, "path": path, "type": "image", "paths": [path]}
+        post = getattr(node_mod, handler)
+        assert run(post(JsonPost(payload))).status == 200
+        env.sel.unlink()
+        foreign = {"Origin": "https://example.com"}
+        assert run(post(JsonPost(payload, headers=foreign))).status == 403
+        assert run(post(JsonPost(payload, content_type="text/plain"))).status == 415
+        assert not env.sel.exists()
 
 
-class TestLoadMediaGuard:
-    def test_tampered_selection_refused(self, env):
+class TestPicksOfAWorkflow:
+    """The panel sends a workflow's saved picks, or none for a new node."""
+
+    def select(self, **payload):
+        return run(node_mod.set_node_selection(req(body={"node_id": 7, **payload})))
+
+    def refs(self, *paths, **extra):
+        payload = {"node_id": 7, "paths": [str(p) for p in paths], **extra}
+        return run(node_mod.set_node_refs(req(body=payload)))
+
+    def load(self):
+        return node_mod.LocalImageLoaderNode().load_media("7")
+
+    def stored(self):
+        return body(run(node_mod.get_node_selection(req({"node_id": "7"}))))
+
+    def test_a_pick_can_be_cleared(self, env):
         env.sel.write_text(
             json.dumps({"7": {"image": {"path": str(env.outside / "o.png")}}})
         )
-        image, info, folder, *_ = node_mod.LocalImageLoaderNode().load_media("7")
-        assert image.shape == (1, 1, 1, 4) and info == "" and folder == ""
+        with pytest.raises(FolderNotAllowedError):
+            self.load()
+        assert self.select(path=None, type="image").status == 200
+        image, info, *_ = self.load()
+        assert image.shape == (1, 1, 1, 4) and info == ""
+
+    def test_clearing_one_kind_keeps_the_others(self, env):
+        self.select(path=str(env.root), type="folder")
+        self.select(path=str(env.root / "a.png"), type="image")
+        self.select(path=None, type="image")
+        assert json.loads(env.sel.read_text())["7"] == {
+            "folder": {"path": str(env.root)}
+        }
+        assert self.select(path=None, type="video").status == 200
+
+    def test_a_saved_image_that_is_not_allowed_stops_the_run(self, env):
+        path = str(env.outside / "o.png")
+        r = self.select(path=path, type="image", from_workflow=True)
+        assert r.status == 403
+        with pytest.raises(FolderNotAllowedError, match="allowed_folders.txt"):
+            self.load()
+        assert str(env.outside) not in env.sel.read_text()
+
+        env.comfy.allow(env.outside)
+        assert self.select(path=path, type="image", from_workflow=True).status == 200
+        assert self.load()[0].shape == (1, 4, 4, 3)
+
+    def test_saved_refs_that_are_not_allowed_stop_the_run(self, env):
+        good, bad = env.root / "a.png", env.outside / "o.png"
+        assert self.refs(good).status == 200
+        assert self.refs(good, bad, from_workflow=True).status == 403
+        with pytest.raises(FolderNotAllowedError, match="allowed_folders.txt"):
+            self.load()
+        assert str(env.outside) not in env.sel.read_text()
+
+        env.comfy.allow(env.outside)
+        assert self.refs(good, bad, from_workflow=True).status == 200
+        assert len(self.load()[3]) == 2
+
+    def test_clearing_the_refs_ends_the_stop(self, env):
+        self.refs(env.outside / "o.png", from_workflow=True)
+        assert self.refs().status == 200
+        assert self.load()[3] == []
+
+    def test_a_refused_click_changes_nothing(self, env):
+        good, bad = env.root / "a.png", env.outside / "o.png"
+        self.refs(good)
+        self.select(path=str(good), type="image")
+        assert self.refs(good, bad).status == 403
+        assert self.select(path=str(bad), type="image").status == 403
+        image, _, _, refs, _ = self.load()
+        assert image.shape == (1, 300, 400, 3) and len(refs) == 1
+
+    def test_what_is_stored_for_a_workflow_of_an_older_version(self, env):
+        assert self.stored() == {"image": "", "error": ""}
+        path = str(env.root / "a.png")
+        self.select(path=path, type="image")
+        assert self.stored() == {"image": path, "error": ""}
+        env.sel.write_text(
+            json.dumps({"7": {"image": {"path": str(env.outside / "o.png")}}})
+        )
+        assert self.stored() == {"image": "", "error": NOT_ALLOWED}
+        self.select(path=str(env.outside / "o.png"), type="image", from_workflow=True)
+        assert self.stored() == {"image": "", "error": NOT_ALLOWED}
+
+
+class TestLoadMediaGuard:
+    @pytest.mark.parametrize("kind", ["image", "folder", "refs"])
+    def test_pick_outside_says_what_to_do(self, env, kind):
+        path = str(env.outside if kind == "folder" else env.outside / "o.png")
+        entry = {"paths": [path]} if kind == "refs" else {"path": path}
+        env.sel.write_text(json.dumps({"7": {kind: entry}}))
+        with pytest.raises(FolderNotAllowedError) as caught:
+            node_mod.LocalImageLoaderNode().load_media("7")
+        assert "allowed_folders.txt" in str(caught.value)
+        assert str(env.outside) not in str(caught.value)
+        # Opening a folder replaces the stored one; an image is picked or cleared.
+        says = "Open an allowed folder" if kind == "folder" else "clear the pick"
+        assert says in str(caught.value)
+
+        env.comfy.allow(env.outside)
+        *_, refs, _ = node_mod.LocalImageLoaderNode().load_media("7")
+        assert len(refs) == (1 if kind == "refs" else 0)
 
     def test_non_image_selection_refused(self, env):
         env.sel.write_text(

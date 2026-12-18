@@ -102,12 +102,21 @@ class TestModelRecommendedSettingsNode:
 
 
 class TestModelPaths:
-    def test_absolute_path_to_a_model_file_is_used(self, tmp_path):
+    def test_absolute_path_to_an_allowed_model_file_is_used(self, tmp_path, comfy):
         model = tmp_path / "a.safetensors"
+        model.write_bytes(b"x")
+        assert model_paths(str(model)) == []
+        comfy.allow(tmp_path)
+        assert model_paths(str(model)) == [str(model)]
+
+    def test_absolute_path_in_a_model_folder_is_used(self, comfy):
+        model = comfy.models / "checkpoints" / "a.safetensors"
+        model.parent.mkdir()
         model.write_bytes(b"x")
         assert model_paths(str(model)) == [str(model)]
 
-    def test_absolute_path_that_is_not_a_model_file_is_ignored(self, tmp_path):
+    def test_absolute_path_that_is_not_a_model_file_is_ignored(self, tmp_path, comfy):
+        comfy.allow(tmp_path)
         other = tmp_path / "secrets.json"
         other.write_text("{}")
         assert model_paths(str(other)) == []

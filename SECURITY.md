@@ -52,8 +52,22 @@ The following are generally not considered security vulnerabilities:
 
 ## Security Best Practices
 
+### What KikoTools can read and reach
+
+ComfyUI has no login: anyone who can open its address can use every node and route. KikoTools limits what that gives access to:
+
+- **Files.** Nodes and routes read only ComfyUI's input and output folders, its model folders, and the folders that the person who runs ComfyUI lists in `ComfyUI/user/kikotools/allowed_folders.txt`. Nothing in the browser or in a workflow can add a folder. Whole drives, home folders, network shares and mapped network drives are not accepted. See [Allowed folders](README.md#-allowed-folders).
+- **Saved files.** They go to ComfyUI's output folder, or to its model folders for downloads.
+- **Downloads.** The Model Downloader connects only to public internet addresses, also after a redirect.
+  With a proxy, the address is checked before the proxy is asked, but the proxy looks up the name
+  again and makes the connection. Set the proxy up to refuse addresses on your own network.
+
+KikoTools ignores `allowed_folders.txt` when it lies inside ComfyUI's input, output or temp folder, because ComfyUI saves uploaded and generated files there. Keep `--user-directory` outside them.
+
 When using ComfyUI-KikoTools:
 
+- List only the folders you need in `allowed_folders.txt`
+- Do not open ComfyUI's port to people you do not trust
 - Keep your installation up to date
 - Store API keys (like Gemini API keys) securely using environment variables
 - Review generated files before sharing them

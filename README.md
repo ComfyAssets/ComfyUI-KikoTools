@@ -19,6 +19,18 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.13.0: Allowed folders
+
+**If you load pictures or prompts from your own folders, allow them once after
+this update.** Nodes now only read ComfyUI's own folders and the ones you list in
+`ComfyUI/user/kikotools/allowed_folders.txt`. Folders you had saved in the Local
+Image Loader are already in that file: delete the `#` in front of them. The Model
+Downloader now only connects to public internet addresses.
+
+[Kiko Likeness Score](#-kiko-likeness-score) puts a gold outline around the best
+image, can look for the best-matching face in pictures with several people, and
+can leave a real photo out of the choice. See the [release notes](CHANGELOG.md).
+
 ## 1.12.0: Likeness Score
 
 The new [Kiko Likeness Score](#-kiko-likeness-score) tells you by number which
@@ -408,8 +420,10 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
 - **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
 - **`labels`** (optional): one label per image, each on its own line, used in the report
-- **`annotate`**: adds a strip with the score in percent below each image, so no pixels are hidden and the output is taller than the input
+- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 1% of its shorter side
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
+- **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
+- **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count
 
 | Likeness | Verdict | Strip |
 |----------|---------|-------|
@@ -418,9 +432,15 @@ Scores how close the face in each image is to reference photos of a person, the 
 | below 36% | drift | red |
 | none | no face found | gray |
 
-The likeness is the mean cosine similarity of the image's largest face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
+The likeness is the mean cosine similarity of the image's face to the reference photos. Different photos of the same person do not reach 100%, even real ones.
 
-Only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs, so use prompts with one person to compare checkpoints.
+**Pictures with several people**: with `face` on `largest` only the largest face counts, as in Fizgig. When someone else in the picture has the larger face, the score is theirs. Set `face` to `best match` for such pictures: every face that is found is scored, and the highest score counts. The report says so. Reference photos always count with their largest face.
+
+`best match` gives the same or a higher score than `largest`, never a lower one. It can flatter an image where a stranger happens to look more like the person. It is not Fizgig's number, so do not compare `best match` scores with `largest` scores or with Fizgig's.
+
+**The best image**: the one with the highest likeness; the style does not count, and the first of equals wins. It gets the gold outline, its index is the `best_index` output, and the report marks it.
+
+When image 0 of the batch is a real photo, for comparison, it nearly always has the highest score. Set `best_from` to 1 to leave it out: it is still scored and listed in the report, but the best image is chosen from image 1 on. `best_index` still counts from 0 over all images. With a higher value the first 2, 3 or more images are left out. A value that leaves no image is an error.
 
 **Style score**: how close an image is to the picture set as a whole (texture, palette, line, medium), not who is in it. It is Fizgig's Style score: the similarity to the 8 closest pictures of the set, on a scale where unrelated pictures read about 10%. Its half of the strip is green from 70%, yellow from 40% and red below. To use it:
 
@@ -434,7 +454,7 @@ An image that arrives with transparency is laid on white before it is scored, li
 
 The loader scales and crops every picture to the size of the first one. With pictures of different shapes the score can differ from Fizgig's, which reads each file as it is.
 
-**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
+**Outputs**: `images`, `scores` (a list with one likeness per image; -1 without a face), `report` (the images ranked by likeness, ready for a text-save node), `best_index` (the best likeness; -1 when no image that counts for `best_from` has a face) and `style_scores` (a list with one style score per image; -1 without a `style_reference`). The strip and the report show percentages; the lists hold the exact values. A likeness is a cosine similarity: at most 1, and slightly below 0 for some strangers. A style score is 0-1. Images are counted from 0 in the report, in errors and in `best_index`.
 
 **Models**: the files are downloaded to `models/face_identity/` when they are first needed, pinned to a revision and checked by SHA-256.
 
@@ -467,7 +487,7 @@ FLUX-optimized parameter generator with intelligent batch processing capabilitie
 #### 📁 LoRA Folder Batch
 Automated batch processing for multiple LoRA models from folders.
 
-- **Automatic Scanning**: Discovers all .safetensors files in specified folders
+- **Automatic Scanning**: Discovers all .safetensors files in a folder below `models/loras`, or in an [allowed folder](#-allowed-folders) by its full path
 - **Natural Epoch Sorting**: Intelligently sorts training epochs (epoch_004, epoch_020, etc.)
 - **Pattern Filtering**: Include/exclude LoRAs using powerful regex patterns
 - **Flexible Strength Control**: Single, multiple, or range-based strength values
@@ -485,7 +505,7 @@ Automated batch processing for multiple LoRA models from folders.
 #### 🔁 Checkpoint Folder Iterator
 Run the same prompt through every checkpoint in a folder, one model per queued run.
 
-- **folder**: relative to `models/checkpoints`, or an absolute path anywhere on disk; regex include/exclude filters
+- **folder**: relative to `models/checkpoints`, or the full path of a folder in a model folder or an [allowed folder](#-allowed-folders); regex include/exclude filters
 - **index** with `control_after_generate`: set 0 + *increment*, then queue a batch count equal to the checkpoint count
 - Queuing past the last checkpoint fails that run with a clear message instead of wrapping around, so the finished sweep is never restarted or archived by accident
 - Outputs MODEL/CLIP/VAE for the indexed file plus `ckpt_name`, `label`, `index`, `count`
@@ -574,18 +594,45 @@ Unified interface for text encoding and sampler parameter management.
 - Quick template-based generation
 - Batch prompt processing
 
+#### 🔐 Allowed folders
+KikoTools nodes read files in ComfyUI's `input` and `output` folders. You allow more folders in a text file on the computer that runs ComfyUI:
+
+`ComfyUI/user/kikotools/allowed_folders.txt`
+
+ComfyUI creates the file, with an explanation, the first time it starts with KikoTools. Write one folder per line, as a full path. Folders inside a listed folder are included, and a change works right away, without a restart.
+
+Linux and macOS:
+```text
+/home/me/datasets
+/mnt/photos/training
+```
+
+Windows:
+```text
+D:\Datasets
+D:\My Pictures\training
+```
+
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
+- Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
+- Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
+- A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
+- Behind a reverse proxy, let it pass on the `Host` header, or send `X-Forwarded-Host` (nginx: `proxy_set_header Host $http_host;`), or picking images in the Local Image Loader fails. A script that posts to the KikoTools routes must send an `Origin` header with ComfyUI's own address.
+- A line that starts with `#` is a comment. Save the file as UTF-8.
+
 #### 📂 Local Image Loader
 A gallery in the node for picking an image from a local folder and loading it into the workflow.
 
 - **Gallery.** Thumbnails fill the node's width. The breadcrumb path and the up button move between folders, and page controls split large folders.
 - **File types.** The node loads JPG, PNG, BMP, GIF and WebP images. The gallery also lists videos (MP4, WebM, MOV, MKV, AVI) and audio (MP3, WAV, OGG, FLAC), but the node does not output them.
 - **Sorting.** Sort by name, date or file size, ascending or descending.
-- **Saved paths.** Save a folder to the *Saved paths* list to open it again later.
+- **Allowed folders.** The menu lists the folders the node may read: ComfyUI's input and output folders, and the ones you add in [`allowed_folders.txt`](#-allowed-folders).
 - **Full-size view.** Double-click a file to open it in a new browser tab.
 - **`info` output.** JSON with the image's file name, width, height, color mode and format. It also holds the prompt and workflow when ComfyUI saved them in the PNG, and the A1111 `parameters` text when there is one.
 - **`folder` output.** The path of the folder the gallery shows, so you can pick a folder by browsing to it.
 - **Refs for MiniMax H3.** Ctrl-click (Cmd-click on a Mac) images to pick them in order. Each picked image shows its number, and the `Refs: N` bar has a *Clear refs* button. A plain click still selects the single `image` output.
-- **`refs` output.** The picked images, in pick order, for the `refs_bundle` input of Create H3 RefMod in ComfyUI-MiniMaxH3Mod. It takes images only, up to 256. The workflow saves the picks.
+- **`refs` output.** The picked images, in pick order, for the `refs_bundle` input of Create H3 RefMod in ComfyUI-MiniMaxH3Mod. It takes images only, up to 256.
+- **Saved picks.** The workflow saves the picked image and the refs. When a pick is not in an allowed folder, the panel says so and the run stops. Allow the folder and click ↻, or use *Clear image* or *Clear refs*. A saved workflow holds the full paths of the picked images, so check it before you share it.
 - **Ref size.** The first pick sets the size. The node scales each other pick to cover that size and crops the center, the same rule Create H3 RefMod uses.
 - **`refs_preview` output.** The same images as one IMAGE batch, so you can see what Create H3 RefMod will encode. It shares memory with `refs`, so connecting it costs no extra memory.
 
@@ -612,6 +659,8 @@ Download models, LoRAs, and other assets directly from CivitAI, HuggingFace, and
 - **Automatic Cleanup**: Removes partial downloads on cancellation
 - **Custom Filenames**: Override auto-detected filenames when needed
 - **SHA256 Check**: Optional expected hash; a download that does not match is discarded, and an existing file is checked instead of trusted
+
+**Where it downloads from and to:** only from public internet addresses, over http or https. An address on your own network, such as `192.168.1.10` or `localhost`, is refused, also when a link redirects there. With a VPN or DNS tool that answers every name with a 198.18.x.x address ("fake IP"), only Civitai and Hugging Face downloads over https work. If ComfyUI uses a proxy (`HTTPS_PROXY`), downloads go through it; when the computer itself can't look up internet names, only Civitai and Hugging Face downloads work that way. The proxy looks up the name again and makes the connection, so set it up to refuse addresses on your own network. Files are saved only inside ComfyUI's model folders.
 
 **Platform Features:**
 - **CivitAI**: Model page URLs, version-specific downloads, API authentication; civitai.com, civitai.green and civitai.red links

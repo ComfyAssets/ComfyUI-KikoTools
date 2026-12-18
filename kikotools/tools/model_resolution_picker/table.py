@@ -73,7 +73,8 @@ def load_table(path: Path) -> Dict[str, Any]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise ValueError(f"cannot read family table {path}: {error}") from error
+        reason = getattr(error, "strerror", None) or error
+        raise ValueError(f"cannot read family table {path}: {reason}") from error
     if not isinstance(data, dict):
         raise ValueError(f"family table {path} must be a JSON object")
     return data

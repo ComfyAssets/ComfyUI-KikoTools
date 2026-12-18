@@ -158,7 +158,8 @@ def test_a_wrong_file_already_there_is_refused_and_kept(
     with pytest.raises(ValueError, match="SHA-256") as error:
         models.ensure_model(MODEL)
 
-    assert str(file) in str(error.value)
+    assert f"face_identity/{MODEL.name} is not" in str(error.value)
+    assert str(tmp_path) not in str(error.value)
     assert file.read_bytes() == b"something else"
     assert requests.urls == []
 

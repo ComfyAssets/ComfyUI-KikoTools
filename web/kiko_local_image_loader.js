@@ -1,7 +1,8 @@
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
 import { createScope } from "./ui/core.js";
-import { createImageBrowser } from "./views/image-browser.js";
+import { createPicks, toggleRef } from "./controllers/image-picks.js";
+import { createImageBrowser, showAllowedFolders, showPicks } from "./views/image-browser.js";
 
 // Escape a value for safe interpolation into HTML text or attribute contexts
 function escapeHtml(value) {
@@ -11,13 +12,6 @@ function escapeHtml(value) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-}
-
-const MAX_REFS = 256;
-
-// Add the path to the ordered refs list, or remove it when already present
-function toggleRef(refs, path) {
-    return refs.includes(path) ? refs.filter(ref => ref !== path) : [...refs, path];
 }
 
 // Build a readable error message from a non-OK fetch response
@@ -30,7 +24,7 @@ async function describeHttpError(response) {
         // Non-JSON body; fall back to the status code
     }
     if (response.status === 403) {
-        return detail || 'Access denied: path is outside the allowed folders';
+        return detail || 'This path is outside the allowed folders';
     }
     if (response.status === 400) {
         return detail || 'Invalid path or request';
@@ -46,7 +40,7 @@ app.registerExtension({
             const onConfigure = nodeType.prototype.onConfigure;
             nodeType.prototype.onConfigure = function () {
                 const r = onConfigure?.apply(this, arguments);
-                this.restoreRefs?.();
+                this.restorePicks?.();
                 return r;
             };
             nodeType.prototype.onNodeCreated = function () {
@@ -79,8 +73,6 @@ app.registerExtension({
                 const container = galleryContainer.querySelector('.kiko-container-wrapper');
                 const pathInput = container.querySelector('.kiko-path-input');
                 const pathPresets = container.querySelector('.kiko-path-presets');
-                const savePathBtn = container.querySelector('.kiko-save-path');
-                const deletePathBtn = container.querySelector('.kiko-delete-path');
                 const browseBtn = container.querySelector('.kiko-browse');
                 const upFolderBtn = container.querySelector('.kiko-up-folder');
                 const hideDotFolders = container.querySelector('.kiko-hide-dot-folders');
@@ -89,8 +81,6 @@ app.registerExtension({
                 const refreshBtn = container.querySelector('.kiko-refresh');
                 const cardHolder = container.querySelector('.kiko-cardholder');
                 const pagination = container.querySelector('.kiko-pagination');
-                const refsCount = container.querySelector('[data-refs-count]');
-                const clearRefsBtn = container.querySelector('.kiko-clear-refs');
                 const statusMessage = container.querySelector('.kiko-status-message');
                 const autocompleteDropdown = container.querySelector('.kiko-autocomplete-dropdown');
 
@@ -99,12 +89,8 @@ app.registerExtension({
                 let currentDirectory = '';
                 let parentDirectory = null;
                 let currentItems = [];
-                let refs = [];
-                let selectedPaths = {
-                    image: null,
-                    video: null,
-                    audio: null
-                };
+                // Videos and sound are only shown; the image and the refs are in picks
+                let selectedOther = null;
 
                 const debounce = scope.debounce;
                 const originalOnRemoved = this.onRemoved;
@@ -280,98 +266,19 @@ app.registerExtension({
                     }
                 });
 
-                // Load saved paths
-                async function loadSavedPaths() {
+                // Fill the folder menu. The folders come from a settings file on the server
+                async function loadAllowedFolders() {
                     try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
+                        const response = await fetchApi('/kiko_local_image_loader/allowed_folders');
                         if (!response.ok) {
                             throw new Error(await describeHttpError(response));
                         }
                         const data = await response.json();
-                        if (scope.signal.aborted) return;
-
-                        pathPresets.innerHTML = '<option value="">-- Saved Paths --</option>';
-                        data.saved_paths?.forEach(path => {
-                            const option = document.createElement('option');
-                            option.value = path;
-                            option.textContent = path.split('/').pop() || path;
-                            option.title = path;
-                            pathPresets.appendChild(option);
-                        });
+                        if (!scope.signal.aborted) showAllowedFolders(container, data);
                     } catch (error) {
-                        if (!scope.signal.aborted) console.error('Error loading saved paths:', error);
+                        if (!scope.signal.aborted) console.error('Error loading the allowed folders:', error);
                     }
                 }
-
-                // Add a directory to the saved paths (the backend only serves
-                // media inside saved paths + ComfyUI input/output).
-                // Returns true on success.
-                async function addSavedPath(directory) {
-                    try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
-                        if (!response.ok) {
-                            throw new Error(await describeHttpError(response));
-                        }
-                        const data = await response.json();
-                        const savedPaths = data.saved_paths || [];
-
-                        if (!savedPaths.includes(directory)) {
-                            const saveResponse = await fetchApi('/kiko_local_image_loader/save_paths', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ paths: [...savedPaths, directory] })
-                            });
-                            if (!saveResponse.ok) {
-                                throw new Error(await describeHttpError(saveResponse));
-                            }
-                            await loadSavedPaths();
-                        }
-                        return true;
-                    } catch (error) {
-                        if (scope.signal.aborted) return false;
-                        console.error('Error saving path:', error);
-                        showStatus(`Error saving path: ${error.message}`);
-                        return false;
-                    }
-                }
-
-                // Save current path
-                savePathBtn.onclick = async () => {
-                    if (!currentDirectory) return;
-                    await addSavedPath(currentDirectory);
-                };
-
-                // Delete selected saved path
-                deletePathBtn.onclick = async () => {
-                    const selectedPath = pathPresets.value;
-                    if (!selectedPath) return;
-
-                    try {
-                        const response = await fetchApi('/kiko_local_image_loader/get_saved_paths');
-                        if (!response.ok) {
-                            throw new Error(await describeHttpError(response));
-                        }
-                        const data = await response.json();
-                        const savedPaths = data.saved_paths || [];
-
-                        const updatedPaths = savedPaths.filter(p => p !== selectedPath);
-                        if (updatedPaths.length !== savedPaths.length) {
-                            const saveResponse = await fetchApi('/kiko_local_image_loader/save_paths', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ paths: updatedPaths })
-                            });
-                            if (!saveResponse.ok) {
-                                throw new Error(await describeHttpError(saveResponse));
-                            }
-                            await loadSavedPaths();
-                        }
-                    } catch (error) {
-                        if (scope.signal.aborted) return;
-                        console.error('Error deleting path:', error);
-                        showStatus(`Error deleting path: ${error.message}`);
-                    }
-                };
 
                 // Navigate to parent directory
                 upFolderBtn.onclick = () => {
@@ -379,30 +286,6 @@ app.registerExtension({
                         loadImages(parentDirectory);
                     }
                 };
-
-                // Called when the user browses to a folder that isn't a saved
-                // path yet (backend answered 403). statusMessage is visible.
-                // Adding a folder is an explicit click (never automatic), and the
-                // full path is shown so the user sees exactly what they expose.
-                // The server rejects "/" and the home folder itself.
-                function handleFolderNotAllowed(directory, page) {
-                    statusMessage.textContent = 'This folder is not in your saved paths: ';
-                    const pathLabel = document.createElement('code');
-                    pathLabel.textContent = directory;
-                    const addBtn = document.createElement('button');
-                    addBtn.textContent = 'Add folder & open';
-                    addBtn.type = 'button';
-                    addBtn.className = 'ca-primary';
-                    statusMessage.dataset.state = 'error';
-                    addBtn.onclick = async () => {
-                        addBtn.disabled = true;
-                        // On failure addSavedPath shows the server's reason
-                        if (await addSavedPath(directory)) {
-                            loadImages(directory, page);
-                        }
-                    };
-                    statusMessage.append(pathLabel, addBtn);
-                }
 
                 // Load images from directory
                 async function loadImages(directory, page = 1) {
@@ -427,10 +310,6 @@ app.registerExtension({
                     try {
                         const response = await fetchApi(`/kiko_local_image_loader/images?${params}`);
                         if (scope.signal.aborted || version !== loadVersion) return;
-                        if (response.status === 403) {
-                            handleFolderNotAllowed(directory, page);
-                            return;
-                        }
                         if (!response.ok) {
                             const message = await describeHttpError(response);
                             if (version === loadVersion) showStatus(message);
@@ -486,7 +365,8 @@ app.registerExtension({
                         const card = document.createElement('button');
                         card.type = 'button';
                         card.setAttribute('aria-label', item.type === 'dir' || item.type === 'parent_dir' ? `Open folder ${item.name}` : `Select ${item.type} ${item.name}`);
-                        if (!['dir', 'parent_dir'].includes(item.type)) card.setAttribute('aria-pressed', String(selectedPaths[item.type] === item.path));
+                        if (!['dir', 'parent_dir'].includes(item.type)) card.setAttribute('aria-pressed', String(isSelected(item.path)));
+                        if (!['dir', 'parent_dir'].includes(item.type)) card.dataset.mediaPath = item.path;
                         card.className = 'kiko-gallery-card';
 
                         if (item.type === 'parent_dir') {
@@ -528,8 +408,8 @@ app.registerExtension({
 
                             // Single click to select
                             card.onclick = (event) => {
-                                if (event.ctrlKey || event.metaKey) setRefs(toggleRef(refs, item.path));
-                                else selectMedia(item, 'image', card);
+                                if (event.ctrlKey || event.metaKey) picks.changeRefs(refs => toggleRef(refs, item.path));
+                                else selectMedia(item);
                             };
                             card.dataset.refPath = item.path;
 
@@ -553,7 +433,7 @@ app.registerExtension({
 
 
                             // Single click to select
-                            card.onclick = () => selectMedia(item, 'video', card);
+                            card.onclick = () => selectMedia(item);
 
                             // Double click to open in new tab
                             card.ondblclick = (e) => {
@@ -573,7 +453,7 @@ app.registerExtension({
                             `;
 
                             // Single click to select
-                            card.onclick = () => selectMedia(item, 'audio', card);
+                            card.onclick = () => selectMedia(item);
 
                             // Double click to open in new tab
                             card.ondblclick = (e) => {
@@ -585,7 +465,7 @@ app.registerExtension({
                         }
 
                         // Check if selected
-                        if (selectedPaths[item.type] === item.path) {
+                        if (card.dataset.mediaPath && isSelected(item.path)) {
                             card.classList.add('kiko-selected');
                         }
 
@@ -599,8 +479,7 @@ app.registerExtension({
 
                 // Refs: ordered image paths picked with Ctrl/Cmd-click
                 function renderRefs() {
-                    refsCount.textContent = `Refs: ${refs.length}`;
-                    clearRefsBtn.disabled = refs.length === 0;
+                    const { refs } = picks.state;
                     cardHolder.querySelectorAll('[data-ref-path]').forEach(card => {
                         const position = refs.indexOf(card.dataset.refPath) + 1;
                         const name = card.querySelector('img').alt;
@@ -615,75 +494,33 @@ app.registerExtension({
                     });
                 }
 
-                async function postRefs(paths) {
-                    const response = await fetchApi('/kiko_local_image_loader/set_node_refs', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ node_id: node.id, paths })
+                const isSelected = path => path === (selectedOther?.path ?? picks.state.image);
+
+                function renderPicks(state) {
+                    showPicks(container, state, selectedOther);
+                    renderRefs();
+                    cardHolder.querySelectorAll('[data-media-path]').forEach(card => {
+                        const selected = isSelected(card.dataset.mediaPath);
+                        card.classList.toggle('kiko-selected', selected);
+                        card.setAttribute('aria-pressed', String(selected));
                     });
-                    if (!response.ok) throw new Error(await describeHttpError(response));
                 }
 
-                // Posts run one at a time so the server's last write is the gallery's last request
-                let refsQueue = Promise.resolve();
-                let refsRequest = 0;
-                let confirmedRefs = [];
-                function sendRefs(paths) {
-                    const sent = refsQueue.then(() => postRefs(paths));
-                    refsQueue = sent.catch(() => {});
-                    return sent;
-                }
-
-                async function setRefs(next) {
-                    if (next.length > MAX_REFS) {
-                        showStatus(`At most ${MAX_REFS} refs can be picked`);
-                        return;
-                    }
-                    const request = ++refsRequest;
-                    refs = next;
-                    renderRefs();
-                    try {
-                        await sendRefs(next);
-                        if (scope.signal.aborted) return;
-                        confirmedRefs = next;
-                        if (request !== refsRequest) return;
-                        node.properties.kiko_refs = [...next];
-                        node.setDirtyCanvas(true);
-                    } catch (error) {
-                        if (scope.signal.aborted || request !== refsRequest) return;
-                        // An earlier request may have been confirmed without being saved to the workflow
-                        refs = confirmedRefs;
-                        node.properties.kiko_refs = [...confirmedRefs];
-                        node.setDirtyCanvas(true);
-                        renderRefs();
-                        showStatus(`Refs not saved: ${error.message}`);
-                    }
-                }
-
-                // Make the server's refs for this node id match the gallery
-                let refsSynced = false;
-                this.restoreRefs = async () => {
-                    refsSynced = true;
-                    const request = ++refsRequest;
-                    const saved = node.properties?.kiko_refs;
-                    const paths = Array.isArray(saved) ? [...new Set(saved.filter(path => typeof path === 'string'))] : [];
-                    refs = paths.slice(0, MAX_REFS);
-                    renderRefs();
-                    try {
-                        await sendRefs(refs);
-                        if (scope.signal.aborted) return;
-                        confirmedRefs = refs;
-                        if (refs.length < paths.length) showStatus(`Only the first ${MAX_REFS} refs were loaded`);
-                    } catch (error) {
-                        if (scope.signal.aborted || request !== refsRequest) return;
-                        refs = confirmedRefs = [];
-                        renderRefs();
-                        showStatus(`Refs were not loaded and were cleared: ${error.message}`);
-                        sendRefs([]).catch(() => {});
-                    }
+                const picks = createPicks({
+                    node, fetchApi, describeError: describeHttpError, showStatus,
+                    isClosed: () => scope.signal.aborted, onChange: renderPicks,
+                });
+                let picksSent = false;
+                this.restorePicks = (fromWorkflow = true) => {
+                    picksSent = true;
+                    picks.restore(fromWorkflow);
                 };
-                queueMicrotask(() => { if (!refsSynced) this.restoreRefs(); });
-                scope.listen(clearRefsBtn, 'click', () => setRefs([]));
+                queueMicrotask(() => { if (!picksSent) this.restorePicks(false); });
+                scope.listen(container.querySelector('.kiko-clear-refs'), 'click', () => picks.changeRefs(() => []));
+                scope.listen(container.querySelector('.kiko-clear-image'), 'click', () => {
+                    selectedOther = null;
+                    picks.selectImage(null).catch(error => showStatus(`Image not cleared: ${error.message}`));
+                });
 
                 // Select media
                 // The folder output is the folder the gallery shows.
@@ -692,62 +529,30 @@ app.registerExtension({
                     if (directory === selectedFolder) return;
                     selectedFolder = directory;
                     try {
-                        const response = await fetchApi('/kiko_local_image_loader/set_node_selection', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ node_id: node.id, path: directory, type: 'folder' })
-                        });
-                        if (!response.ok) {
-                            selectedFolder = null;
-                            showStatus(`Folder not set: ${await describeHttpError(response)}`);
-                        }
+                        await picks.select('folder', directory);
                     } catch (error) {
                         if (scope.signal.aborted) return;
                         selectedFolder = null;
-                        console.error('Error setting folder:', error);
+                        showStatus(`Folder not set: ${error.message}`);
                     }
                 }
 
-                async function selectMedia(item, type, cardElement) {
-                    // Update selection
-                    const previousPath = selectedPaths[type];
-                    selectedPaths[type] = item.path;
-
-                    // Update UI
-                    cardHolder.querySelectorAll('.kiko-gallery-card').forEach(card => {
-                        card.classList.remove('kiko-selected');
-                        if (card.hasAttribute('aria-pressed')) card.setAttribute('aria-pressed', 'false');
-                    });
-                    cardElement.classList.add('kiko-selected');
-                    cardElement.setAttribute('aria-pressed', 'true');
-
-                    // Send to backend
+                async function selectMedia(item) {
+                    const previous = selectedOther;
                     try {
-                        const response = await fetchApi('/kiko_local_image_loader/set_node_selection', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                node_id: node.id,
-                                path: item.path,
-                                type: type
-                            })
-                        });
-                        if (!response.ok) {
-                            selectedPaths[type] = previousPath;
-                            renderGallery();
-                            showStatus(`Selection rejected: ${await describeHttpError(response)}`);
-                            return;
+                        if (item.type === 'image') {
+                            selectedOther = null;
+                            await picks.selectImage(item.path);
+                        } else {
+                            selectedOther = item;
+                            renderPicks(picks.state);
+                            await picks.select(item.type, item.path);
                         }
-
-                        if (scope.signal.aborted) return;
-                        container.querySelector('[data-selection]').textContent = item.name;
-                        node.setDirtyCanvas(true);
                     } catch (error) {
                         if (scope.signal.aborted) return;
-                        selectedPaths[type] = previousPath;
-                        renderGallery();
-                        console.error('Error setting selection:', error);
-                        showStatus('Error setting selection');
+                        selectedOther = previous;
+                        renderPicks(picks.state);
+                        showStatus(`Selection rejected: ${error.message}`);
                     }
                 }
 
@@ -790,7 +595,11 @@ app.registerExtension({
 
                 // Event handlers
                 browseBtn.onclick = () => loadImages(pathInput.value || currentDirectory);
-                refreshBtn.onclick = () => loadImages(currentDirectory, currentPage);
+                refreshBtn.onclick = () => {
+                    loadAllowedFolders();
+                    picks.retry();
+                    loadImages(currentDirectory, currentPage);
+                };
 
                 pathPresets.onchange = () => {
                     if (pathPresets.value) {
@@ -803,15 +612,15 @@ app.registerExtension({
                 sortOrder.onchange = () => loadImages(currentDirectory, 1);
 
                 // Load initial data
-                loadSavedPaths();
+                loadAllowedFolders();
 
                 // Try to load last path
                 fetchApi('/kiko_local_image_loader/get_last_path').then(async response => {
                     if (!response.ok) return;
                     const data = await response.json();
-                    if (data.last_path && loadVersion === 0 && !scope.signal.aborted) {
-                        loadImages(data.last_path);
-                    }
+                    if (loadVersion !== 0 || scope.signal.aborted) return;
+                    if (data.last_path) loadImages(data.last_path);
+                    else statusMessage.textContent = 'Pick an allowed folder from the menu above.';
                 }).catch(error => {
                     if (!scope.signal.aborted) console.error('Error loading last path:', error);
                 });

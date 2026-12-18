@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import types
+from typing import Optional
 
 from aiohttp import web
 from PIL import Image
@@ -30,7 +31,7 @@ def create_app(root: Path) -> web.Application:
     folder_paths.base_path = str(root)
     folder_paths.models_dir = str(root / "models")
     folder_paths.folder_names_and_paths = {}
-    for kind in ("input", "output", "temp"):
+    for kind in ("input", "output", "temp", "user"):
         directory = root / kind
         directory.mkdir()
         setattr(folder_paths, f"get_{kind}_directory", lambda path=directory: str(path))
@@ -50,12 +51,18 @@ def create_app(root: Path) -> web.Application:
     loader.CONFIG_FILE = str(root / "config.json")
     loader.SELECTIONS_FILE = str(root / "selections.json")
 
-    def reset(extra_images: int = 0) -> None:
-        (root / "selections.json").unlink(missing_ok=True)
+    def reset(
+        extra_images: int = 0,
+        config: Optional[dict] = None,
+        selections: Optional[dict] = None,
+    ) -> None:
+        loader.save_selections(selections or {})
+        (root / "user/kikotools/allowed_folders.txt").unlink(missing_ok=True)
         for kind in ("input", "output"):
             shutil.rmtree(root / kind)
             (root / kind).mkdir()
-        loader.save_config({"saved_paths": [], "last_path": str(root / "input")})
+        loader.save_config(config or {"last_path": str(root / "input")})
+        loader.prepare_allowed_folders()
         for path, color in [
             ("input/cat & dog.png", "red"),
             ("input/sub/forest.png", "green"),
@@ -82,7 +89,23 @@ def create_app(root: Path) -> web.Application:
             or not 0 <= extra_images <= 60
         ):
             raise web.HTTPBadRequest()
-        await asyncio.to_thread(reset, extra_images)
+        config = selections = None
+        if data.get("old_config"):  # as 1.12.0 left it, with a folder it had saved
+            outside = str(root / "outside")
+            config = {"saved_paths": [outside], "last_path": outside}
+        if data.get("old_image"):  # a pick that only the server knows
+            path = str(root / data["old_image"])
+            selections = {"1": {"image": {"path": path}}}
+        await asyncio.to_thread(reset, extra_images, config, selections)
+        return web.json_response({"success": True})
+
+    @routes.post("/__test__/allow")
+    async def allow_route(request: web.Request) -> web.Response:
+        """What the person who runs ComfyUI does by hand: list the folder."""
+        path = root / "user/kikotools/allowed_folders.txt"
+        outside = str(root / "outside")
+        text = path.read_text(encoding="utf-8").replace(f"# {outside}\n", "")
+        path.write_text(f"{text}{outside}\n", encoding="utf-8")
         return web.json_response({"success": True})
 
     @routes.get("/__test__/state")
@@ -116,7 +139,10 @@ def create_app(root: Path) -> web.Application:
                 str(root / "input" / "cat & dog.png")
             )[0]
         cls = plugin.NODE_CLASS_MAPPINGS[name]
-        result = await asyncio.to_thread(getattr(cls(), cls.FUNCTION), **data)
+        try:
+            result = await asyncio.to_thread(getattr(cls(), cls.FUNCTION), **data)
+        except ValueError as error:  # what ComfyUI shows on the node
+            return web.json_response({"error": str(error)}, status=400)
         if name == "KikoLocalImageLoader":
             tensor, info, folder = result[:3]
             return web.json_response(
@@ -124,6 +150,7 @@ def create_app(root: Path) -> web.Application:
                     "shape": list(tensor.shape),
                     "info": json.loads(info) if info else {},
                     "folder": folder,
+                    "refs": len(result[3]),
                 }
             )
         return web.json_response(result)

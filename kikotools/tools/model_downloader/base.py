@@ -10,16 +10,23 @@ import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.request
+
+from ...base.allowed_folders import AllowedFolder, resolve_in, resolve_spelled
+from ...base.allowed_folders_file import settings_path
+from ...base.model_folders import names_a_place
+from ...base.path_text import is_device_name, is_inside_text, join_inside
+from .public_network import ALLOWED_SCHEMES, build_opener
 
 logger = logging.getLogger(__name__)
 
 DOWNLOAD_TIMEOUT = 60  # seconds, applied to every network operation
 CHUNK_SIZE = 1638400
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-ALLOWED_SCHEMES = ("http", "https")
 PART_SUFFIX = ".part"
+SAVE_PATH_REFUSED = "Save path must be inside a ComfyUI models directory"
+# Path parts, a Windows stream (":"), and what no Windows file name can hold.
+_BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 # Only model weights and inert data files may be written; never code.
 ALLOWED_FILE_EXTENSIONS = frozenset(
     {
@@ -60,18 +67,18 @@ def validate_url_scheme(url: str) -> None:
 
 
 def validate_filename(name: Optional[str]) -> str:
-    """Validate a user-supplied filename.
+    """Validate a user-supplied filename, by the rules of every system.
 
     Raises:
-        ValueError: If the name is empty, a dot name, or contains path parts.
+        ValueError: If the name is empty, a dot name, contains path parts, or is one
+            that Windows reads as something else (a device, a stream, a trimmed name).
     """
     if (
         not name
         or name in (".", "..")
-        or os.path.basename(name) != name
-        or "/" in name
-        or "\\" in name
-        or "\x00" in name
+        or _BAD_NAME_CHARS.search(name)
+        or name.endswith((".", " "))
+        or is_device_name(name)
     ):
         raise ValueError(f"Invalid filename: {name!r}")
     return name
@@ -86,32 +93,6 @@ def safe_server_filename(name: Optional[str], default: str) -> str:
         except ValueError:
             pass
     return default
-
-
-class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Only follow http(s) redirects; drop credentials on cross-host or https-to-http hops."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urlparse(newurl).scheme.lower() not in ALLOWED_SCHEMES:
-            raise urllib.error.HTTPError(
-                newurl, code, "Redirect to disallowed URL scheme", headers, fp
-            )
-        new_request = super().redirect_request(req, fp, code, msg, headers, newurl)
-        old, new = urlparse(req.full_url), urlparse(newurl)
-        if new_request is not None and (
-            new.netloc.lower() != old.netloc.lower() or new.scheme.lower() != "https"
-        ):
-            new_request.remove_header("Authorization")
-        return new_request
-
-
-class _NoRedirectProcessor(urllib.request.HTTPErrorProcessor):
-    """Return every response as-is so redirects can be handled manually."""
-
-    def http_response(self, request, response):
-        return response
-
-    https_response = http_response
 
 
 def _folder_paths():
@@ -155,6 +136,29 @@ def _default_base_path() -> Optional[str]:
     fp = _folder_paths()
     base = getattr(fp, "base_path", None) if fp is not None else None
     return base if isinstance(base, str) and base else None
+
+
+def _resolve_below_base(
+    spelled: Optional[str], folders: Sequence[AllowedFolder]
+) -> Optional[str]:
+    """Resolve a relative save path that was joined to ComfyUI's own folder.
+
+    ComfyUI's folder is the operator's setting, so it may be on a network drive; the
+    result still has to be spelled inside a model folder before the disk is used.
+    """
+    if spelled is None or not any(
+        is_inside_text(spelled, root) for folder in folders for root in folder
+    ):
+        return None
+    return resolve_spelled(spelled, folders)
+
+
+def _holds_settings(directory: str) -> bool:
+    """Whether a folder is KikoTools' own settings folder, or inside it."""
+    settings = settings_path()
+    if settings is None:
+        return False
+    return is_inside_text(directory, os.path.realpath(os.path.dirname(settings)))
 
 
 class ChecksumMismatchError(Exception):
@@ -273,13 +277,6 @@ class BaseDownloader(ABC):
             return value.strip() or None
         return None
 
-    @staticmethod
-    def _is_within(path: str, root: str) -> bool:
-        try:
-            return os.path.commonpath([root, path]) == root
-        except ValueError:  # different drives
-            return False
-
     def resolve_output_dir(self, output_path: str) -> str:
         """Resolve output_path and ensure it lives inside the models root.
 
@@ -287,29 +284,31 @@ class BaseDownloader(ABC):
             Real (symlink-resolved) directory path, created if missing.
 
         Raises:
-            ValueError: If the path escapes the models directory.
+            ValueError: If the path is outside the model folders. Such a path is not
+                looked at, and the answer is the same whatever is there.
         """
         roots = self._models_root or _default_model_roots()
         if not roots:
             raise ValueError("Models directory is unavailable; refusing to download")
-        if not os.path.isabs(output_path):
-            output_path = os.path.join(_default_base_path() or os.getcwd(), output_path)
-        real_dir = os.path.realpath(output_path)
-        real_roots = [os.path.realpath(r) for r in roots]
-        if not any(self._is_within(real_dir, r) for r in real_roots):
-            raise ValueError(
-                f"Save path must be inside a ComfyUI models directory "
-                f"({', '.join(real_roots)})"
-            )
+        folders = [
+            AllowedFolder(os.path.abspath(root), os.path.realpath(root))
+            for root in roots
+        ]
+        if names_a_place(output_path):
+            real_dir = resolve_in(output_path, folders)
+        else:
+            base = os.path.abspath(_default_base_path() or os.getcwd())
+            spelled = join_inside(base, output_path)
+            real_dir = _resolve_below_base(spelled, folders)
+        if real_dir is None or _holds_settings(real_dir):
+            raise ValueError(SAVE_PATH_REFUSED)
         self.validate_output_path(real_dir)
         return real_dir
 
     def open_url(self, request: urllib.request.Request, follow_redirects: bool = True):
-        """Open a request with scheme checks, timeout and safe redirects."""
+        """Open a request with scheme and address checks, timeout and safe redirects."""
         validate_url_scheme(request.full_url)
-        handler = _SafeRedirectHandler if follow_redirects else _NoRedirectProcessor
-        opener = urllib.request.build_opener(handler)
-        return opener.open(request, timeout=DOWNLOAD_TIMEOUT)
+        return build_opener(follow_redirects).open(request, timeout=DOWNLOAD_TIMEOUT)
 
     @staticmethod
     def parse_content_length(response: Any) -> Optional[int]:
@@ -436,9 +435,7 @@ class BaseDownloader(ABC):
 
         if path.exists():
             if not path.is_dir():
-                raise ValueError(
-                    f"Output path {output_path} exists but is not a directory"
-                )
+                raise ValueError("Save path exists but is not a directory")
             return True
 
         # Create directory if it doesn't exist

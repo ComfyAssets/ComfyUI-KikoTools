@@ -6,6 +6,7 @@ import types
 import pytest
 
 from kikotools.tools.prompt_enhancer import library, routes
+from tests.conftest import JsonPost
 
 
 @pytest.fixture(autouse=True)
@@ -18,19 +19,10 @@ def fake_user_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
-class StubRequest:
-    def __init__(self, body=None, bad_json=False):
-        self.body = body
-        self.bad_json = bad_json
-
-    async def json(self):
-        if self.bad_json:
-            raise json.JSONDecodeError("bad", "", 0)
-        return self.body
-
-
-def post(body=None, bad_json=False):
-    response = asyncio.run(routes.copy_route(StubRequest(body, bad_json)))
+def post(body=None, bad_json=False, **kwargs):
+    if bad_json:
+        body = json.JSONDecodeError("bad", "", 0)
+    response = asyncio.run(routes.copy_route(JsonPost(body, **kwargs)))
     return response.status, json.loads(response.body)
 
 
@@ -58,10 +50,12 @@ def test_copy_rejects_unknown_and_traversal_stems(stem):
 
 
 def test_route_status_codes():
-    status, body = post({"base_model": "krea2"})
-    assert status == 200 and body["path"].endswith("krea2.md")
-    status, body = post({"base_model": "krea2"})
-    assert status == 409 and body["error"] == "already exists" and body["path"]
+    shown = "ComfyUI/user/kikotools/system_prompts/krea2.md"
+    assert post({"base_model": "krea2"}) == (200, {"path": shown})
+    assert post({"base_model": "krea2"}) == (
+        409,
+        {"error": "already exists", "path": shown},
+    )
     status, body = post({"base_model": "../evil"})
     assert status == 400 and "error" in body
 
@@ -70,6 +64,13 @@ def test_route_rejects_bad_json_and_missing_base_model():
     assert post(bad_json=True)[0] == 400
     assert post({})[0] == 400
     assert post(["krea2"])[0] == 400
+
+
+def test_route_only_for_our_own_page(fake_user_dir):
+    foreign = {"Origin": "https://example.com"}
+    assert post({"base_model": "krea2"}, headers=foreign)[0] == 403
+    assert post({"base_model": "krea2"}, content_type="text/plain")[0] == 415
+    assert not (fake_user_dir / "kikotools").exists()
 
 
 def test_route_500_without_user_dir(monkeypatch):

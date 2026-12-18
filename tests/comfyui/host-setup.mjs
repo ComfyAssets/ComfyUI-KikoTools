@@ -25,7 +25,10 @@ test.beforeEach(async ({ page, context, request, baseURL }, testInfo) => {
         const url = new URL(request.url());
         const path = url.pathname.replace(/^\/api\//, '/');
         if (path.startsWith('/kiko_local_image_loader/') || path.startsWith('/kikotools/autocomplete/') || path.startsWith('/kikotools/model_resolution/') || path === '/view') {
-            const response = await route.fetch({ url: `${fixture}${path}${url.search}` });
+            // The page belongs to ComfyUI; its requests are answered by the fixture server.
+            const headers = { ...request.headers() };
+            if (headers.origin) headers.origin = fixture;
+            const response = await route.fetch({ url: `${fixture}${path}${url.search}`, headers });
             return route.fulfill({ response });
         }
         if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.fulfill({ json: {} });

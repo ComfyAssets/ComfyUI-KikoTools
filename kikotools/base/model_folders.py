@@ -3,7 +3,17 @@
 import logging
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+from .allowed_folders import (
+    AllowedFolder,
+    FolderNotAllowedError,
+    allowed_folders,
+    leads_outside,
+    resolve_in,
+    resolve_spelled,
+)
+from .path_text import is_absolute, is_device_path, is_network_path, join_inside
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +29,15 @@ def get_model_roots(folder_key: str) -> List[str]:
         return []
 
 
+def registered_folders(folder_key: str) -> List[AllowedFolder]:
+    """The model folders of one kind, as ComfyUI was configured with them.
+
+    They may be links or network folders: they are the operator's own setting.
+    """
+    roots = [os.path.abspath(root) for root in get_model_roots(folder_key)]
+    return [AllowedFolder(root, os.path.realpath(root)) for root in roots]
+
+
 def is_within(path: str, root: str) -> bool:
     """True if realpath `path` equals or is inside realpath `root`."""
     try:
@@ -28,28 +47,46 @@ def is_within(path: str, root: str) -> bool:
         return False
 
 
-def resolve_scan_targets(
-    folder_path: str, folder_key: str
-) -> List[Tuple[str, Optional[str]]]:
-    """
-    Resolve a folder setting to (directory, base_root) pairs to scan.
+class ScanTarget(NamedTuple):
+    """A checked folder to scan for models."""
 
-    base_root is the model root the directory lives in, or None when the
-    directory is an absolute path outside every known root.
-    """
-    roots = get_model_roots(folder_key)
+    directory: str
+    # The model root it is in, or None for a folder outside every root.
+    base: Optional[str]
 
-    if os.path.isabs(folder_path):
-        base = next((r for r in roots if is_within(folder_path, r)), None)
-        return [(folder_path, base)]
+
+def names_a_place(path: str) -> bool:
+    """Whether a folder setting says where it is, instead of naming a subfolder."""
+    return is_absolute(path) or is_network_path(path) or is_device_path(path)
+
+
+def resolve_scan_targets(folder_path: str, folder_key: str) -> List[ScanTarget]:
+    """
+    Resolve a folder setting to the real folders to scan.
+
+    A relative folder is looked up in every model root of this kind and may not
+    leave it. An absolute one must be in such a root or in an allowed folder.
+
+    Raises:
+        FolderNotAllowedError: If an absolute folder is anywhere else. Nothing on
+            disk is looked at in that case.
+    """
+    roots = registered_folders(folder_key)
+    if names_a_place(folder_path):
+        real = resolve_in(folder_path, [*roots, *allowed_folders()])
+        if real is None:
+            raise FolderNotAllowedError()
+        base = next((r.resolved for r in roots if is_within(real, r.resolved)), None)
+        return [ScanTarget(real, base)]
 
     targets = []
     for root in roots:
-        candidate = os.path.join(root, folder_path)
-        if not is_within(candidate, root):
+        candidate = join_inside(root.path, folder_path)
+        real = resolve_spelled(candidate, [root]) if candidate else None
+        if real is None:
             logger.warning(f"Folder escapes the {folder_key} directory: {folder_path}")
             continue
-        targets.append((candidate, root))
+        targets.append(ScanTarget(real, root.resolved))
     return targets
 
 
@@ -59,15 +96,17 @@ def scan_model_entries(folder_path: str, folder_key: str) -> List[Tuple[str, str
     for directory, base in resolve_scan_targets(folder_path, folder_key):
         if not os.path.isdir(directory):
             continue
+        # ComfyUI follows links in its model folders; an allowed folder only
+        # covers what is in it.
+        limits = None if base else [*registered_folders(folder_key), *allowed_folders()]
         for root, _, files in os.walk(directory):
             for file in files:
+                full = os.path.join(root, file)
                 if not file.endswith(".safetensors"):
                     continue
-                full = os.path.join(root, file)
-                try:
-                    rel = os.path.relpath(full, base or directory)
-                except ValueError:
-                    rel = os.path.relpath(full, directory)
+                if limits is not None and leads_outside(full, limits):
+                    continue
+                rel = os.path.relpath(full, base or directory)
                 entries.setdefault(rel.replace("\\", "/"), full)
     return [(name, entries[name]) for name in natural_sort(list(entries))]
 

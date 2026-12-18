@@ -83,7 +83,7 @@ The node provides several ways to track progress:
 
 - Place prompt files in the ComfyUI `input` folder for easy access
 - Use relative paths like "prompts.txt" for files in the input folder
-- Use absolute paths for files elsewhere on your system
+- For files elsewhere, add their folder to `ComfyUI/user/kikotools/allowed_folders.txt` and use the full path, such as `/home/me/prompts/portraits.txt` or `D:\Prompts\portraits.txt`
 - The node maintains state across ComfyUI restarts
 - Set `reload_file` to True to force re-reading after editing the file
 - Empty sections (between `---` markers) are automatically skipped
@@ -97,7 +97,7 @@ The node provides several ways to track progress:
 
 ### File not found errors
 - Check that the file exists in the ComfyUI `input` folder
-- Try using an absolute path to test
+- A name can't lead out of the `input` folder (`../prompts.txt`). Add the folder to `ComfyUI/user/kikotools/allowed_folders.txt` and use the full path instead
 - Ensure file has read permissions
 
 ### State persistence

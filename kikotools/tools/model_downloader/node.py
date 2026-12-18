@@ -1,11 +1,13 @@
 """ComfyUI Model Downloader Node"""
 
 import logging
+import os
 import re
 
 from ...base import ComfyAssetsBaseNode
 from .base import sha256_of_file
 from .detector import URLDetector
+from .public_network import AddressNotPublicError
 
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
@@ -20,7 +22,12 @@ def _parse_sha256(raw):
     return value, None
 
 
-def _verify_result(downloader, file_path: str, sha256):
+def _shown_path(save_path: str, file_path: str) -> str:
+    """The file as the user named its folder; the full path stays on the server."""
+    return f"{save_path.rstrip('/')}/{os.path.basename(file_path)}"
+
+
+def _verify_result(downloader, file_path: str, shown: str, sha256):
     """(error text or None, note for the success message) after a download.
 
     A file save_response just verified is not hashed again; a file that was
@@ -32,11 +39,20 @@ def _verify_result(downloader, file_path: str, sha256):
         actual = sha256_of_file(file_path)
         if actual != sha256:
             return (
-                f"SHA256 mismatch for existing file {file_path}: expected {sha256}, "
+                f"SHA256 mismatch for existing file {shown}: expected {sha256}, "
                 f"got {actual}. The file was kept; turn on Force Redownload to "
                 "replace it."
             ), ""
     return None, " (SHA256 verified)"
+
+
+def _failure_text(error: Exception) -> str:
+    """What the node shows for an error, without paths of the server."""
+    if isinstance(error, ValueError) and not isinstance(error, AddressNotPublicError):
+        return f"Invalid URL: {error}"
+    if isinstance(error, OSError):
+        return f"Download failed: {error.strerror or type(error).__name__}"
+    return f"Download failed: {error}"
 
 
 class ModelDownloaderNode(ComfyAssetsBaseNode):
@@ -172,8 +188,10 @@ class ModelDownloaderNode(ComfyAssetsBaseNode):
                 url=url, output_path=save_path, filename=filename, force=force_download
             )
 
-            message = f"Successfully downloaded to {file_path}"
-            error_msg, note = _verify_result(downloader, file_path, sha256)
+            logger.info("Saved as %s", file_path)
+            shown = _shown_path(save_path, file_path)
+            message = f"Successfully downloaded to {shown}"
+            error_msg, note = _verify_result(downloader, file_path, shown, sha256)
             if error_msg:
                 logger.error(error_msg)
                 return {"ui": {"text": [error_msg]}}
@@ -182,15 +200,9 @@ class ModelDownloaderNode(ComfyAssetsBaseNode):
 
             return {"ui": {"text": [message]}}
 
-        except ValueError as e:
-            error_msg = f"Invalid URL: {str(e)}"
-            logger.error(error_msg)
-            return {"ui": {"text": [error_msg]}}
-
         except Exception as e:
-            error_msg = f"Download failed: {str(e)}"
-            logger.error(error_msg)
-            return {"ui": {"text": [error_msg]}}
+            logger.error("Download failed: %s", e)
+            return {"ui": {"text": [_failure_text(e)]}}
 
     @classmethod
     def IS_CHANGED(

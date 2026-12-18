@@ -11,6 +11,9 @@ from PIL.PngImagePlugin import PngInfo
 import torch
 from typing import Dict, List, Any, Optional, Tuple
 
+from ...base.model_folders import is_within, names_a_place
+from ...base.path_text import join_inside
+
 try:
     import folder_paths
 except ImportError:
@@ -65,21 +68,19 @@ def get_next_counter(output_dir: str, prefix: str) -> int:
     return counter
 
 
-def _ensure_inside_output_dir(
-    folder: str, output_dir: str, prefix_dir: str, subfolder: str
-) -> None:
-    """Raise ValueError unless folder resolves to a location inside output_dir."""
-    real_root = os.path.realpath(output_dir)
-    real_folder = os.path.realpath(folder)
-    try:
-        inside = os.path.commonpath([real_root, real_folder]) == real_root
-    except ValueError:  # e.g. different drives on Windows
-        inside = False
-    if not inside:
+def _output_folder(output_dir: str, prefix_dir: str, subfolder: str) -> str:
+    """The folder to save in. Raises ValueError unless it is inside output_dir.
+
+    The text is checked before the first look at the disk, and the real place after.
+    """
+    relative = os.path.join(subfolder or "", prefix_dir) or "."
+    folder = join_inside(output_dir, relative)
+    if folder is None or not is_within(folder, output_dir):
         raise ValueError(
             "Resolved output folder is outside the output directory "
             f"(prefix directory {prefix_dir!r}, subfolder {subfolder!r})"
         )
+    return folder
 
 
 def get_save_image_path(
@@ -104,7 +105,7 @@ def get_save_image_path(
     """
     # Split filename_prefix into directory path and actual filename prefix
     # This allows for directory structures like "kittybear/anime/images/kittybear"
-    if os.path.isabs(filename_prefix) or os.path.isabs(subfolder or ""):
+    if names_a_place(filename_prefix) or names_a_place(subfolder or ""):
         raise ValueError(
             "Absolute paths are not allowed in filename_prefix or subfolder: "
             f"{filename_prefix!r}"
@@ -123,21 +124,8 @@ def get_save_image_path(
     # when multiple images are processed separately
     filename = f"{safe_prefix}_{counter:05d}{format_ext}"
 
-    # Handle subfolder and prefix directory (but not the filename part)
-    path_components = []
-    path_components.append(output_dir)
-
-    if subfolder:
-        path_components.append(subfolder)
-
-    # Only add prefix_dir if it exists (the directory part, not the filename part)
-    if prefix_dir:
-        path_components.append(prefix_dir)
-
-    full_output_folder = os.path.join(*path_components)
-
-    # Reject anything that would resolve outside the output directory
-    _ensure_inside_output_dir(full_output_folder, output_dir, prefix_dir, subfolder)
+    # Subfolder and prefix directory, but not the filename part
+    full_output_folder = _output_folder(output_dir, prefix_dir, subfolder)
 
     # Ensure directory exists
     os.makedirs(full_output_folder, exist_ok=True)

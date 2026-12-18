@@ -30,7 +30,7 @@ class CheckpointFolderIteratorNode(ComfyAssetsBaseNode):
                     {
                         "default": ".",
                         "multiline": False,
-                        "tooltip": "Folder relative to models/checkpoints or models/diffusion_models (or absolute)",
+                        "tooltip": "Folder relative to models/checkpoints or models/diffusion_models, or the full path of a folder listed in ComfyUI/user/kikotools/allowed_folders.txt",
                     },
                 ),
                 "index": (

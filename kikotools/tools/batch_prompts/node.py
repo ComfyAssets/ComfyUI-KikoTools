@@ -5,6 +5,7 @@ from typing import Tuple
 from ...base.base_node import ComfyAssetsBaseNode
 from .logic import (
     load_prompts_from_file,
+    resolve_prompt_file,
     get_prompt_at_index,
     get_next_prompt,
     get_prompt_preview,
@@ -30,14 +31,6 @@ class BatchPromptsNode(ComfyAssetsBaseNode):
     @classmethod
     def INPUT_TYPES(cls):
         """Define the input types for the ComfyUI node."""
-        # Try to get input folder path
-        try:
-            import folder_paths
-
-            folder_paths.get_input_directory()
-        except Exception:
-            pass
-
         return {
             "required": {
                 "prompt_file": (
@@ -45,7 +38,9 @@ class BatchPromptsNode(ComfyAssetsBaseNode):
                     {
                         "default": "prompts.txt",
                         "multiline": False,
-                        "tooltip": "Path to text file containing prompts separated by '---'",
+                        "tooltip": "Text file with prompts separated by '---': a name in ComfyUI's input folder, "
+                        "or the full path of a file in an allowed folder "
+                        "(ComfyUI/user/kikotools/allowed_folders.txt)",
                     },
                 ),
                 "index": (
@@ -119,7 +114,7 @@ class BatchPromptsNode(ComfyAssetsBaseNode):
         Process batch prompts from file.
 
         Args:
-            prompt_file: Path to prompt file
+            prompt_file: Name in the input folder, or a path in an allowed folder
             index: Current prompt index
             auto_increment: Whether to auto-increment index
             wrap_around: Whether to wrap around at end
@@ -131,19 +126,8 @@ class BatchPromptsNode(ComfyAssetsBaseNode):
             Tuple of (positive, negative, full_prompt, next_prompt, current_index, total_prompts, batch_info)
         """
         try:
-            # Handle file path first to get a consistent key
-            if not os.path.isabs(prompt_file):
-                # Try to resolve relative to ComfyUI input directory
-                try:
-                    import folder_paths
-
-                    input_dir = folder_paths.get_input_directory()
-                    full_path = os.path.join(input_dir, prompt_file)
-                except Exception:
-                    # Fallback to current directory
-                    full_path = os.path.abspath(prompt_file)
-            else:
-                full_path = prompt_file
+            # Resolve the file first to get a consistent key
+            full_path = resolve_prompt_file(prompt_file)
 
             # Use persistent state manager for tracking execution
             if auto_increment:
@@ -159,7 +143,7 @@ class BatchPromptsNode(ComfyAssetsBaseNode):
             # Validate file
             is_valid, error_msg = validate_prompt_file(full_path)
             if not is_valid:
-                self.handle_error(f"Invalid prompt file: {error_msg}")
+                self.handle_error(f"Invalid prompt file {prompt_file}: {error_msg}")
 
             # Load prompts (with caching)
             cache_key = full_path

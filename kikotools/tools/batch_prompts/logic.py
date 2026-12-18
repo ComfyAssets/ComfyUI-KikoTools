@@ -1,10 +1,57 @@
 """Logic module for Batch Prompts node."""
 
 import os
-from typing import List, Tuple, Dict, Any
+from typing import List, Optional, Tuple, Dict, Any
 import logging
 
+from ...base.allowed_folders import (
+    AllowedFolder,
+    FolderNotAllowedError,
+    allowed_folders,
+    comfy_input_folder,
+    resolve_in,
+    resolve_spelled,
+)
+from ...base.allowed_folders_file import SETTINGS_LABEL
+from ...base.model_folders import names_a_place
+from ...base.path_text import join_inside
+
 logger = logging.getLogger(__name__)
+
+FILE_NOT_ALLOWED = (
+    "This prompt file is not in ComfyUI's input folder or another allowed folder. The "
+    f"person who runs ComfyUI can allow its folder: add it to {SETTINGS_LABEL} and run "
+    "again."
+)
+
+
+def resolve_prompt_file(prompt_file: str) -> str:
+    """
+    The real path of a prompt file.
+
+    A relative name is looked up in ComfyUI's input folder and may not leave it; a
+    full path must be in an allowed folder.
+
+    Raises:
+        FolderNotAllowedError: For any other place, which is then not looked at.
+    """
+    if names_a_place(prompt_file):
+        real = resolve_in(prompt_file, allowed_folders())
+    else:
+        real = _resolve_input_file(prompt_file)
+    if real is None:
+        raise FolderNotAllowedError(FILE_NOT_ALLOWED)
+    return real
+
+
+def _resolve_input_file(name: str) -> Optional[str]:
+    """A file below the input folder; a link in it may lead to an allowed folder."""
+    root = comfy_input_folder()
+    spelled = join_inside(root, name) if root else None
+    if root is None or spelled is None:
+        return None
+    own = AllowedFolder(root, os.path.realpath(root))
+    return resolve_spelled(spelled, [own, *allowed_folders()])
 
 
 def load_prompts_from_file(file_path: str) -> List[str]:
@@ -187,17 +234,18 @@ def validate_prompt_file(file_path: str) -> Tuple[bool, str]:
         return (False, "No file path provided")
 
     if not os.path.exists(file_path):
-        return (False, f"File not found: {file_path}")
+        return (False, "File not found")
 
     if not os.path.isfile(file_path):
-        return (False, f"Path is not a file: {file_path}")
+        return (False, "Path is not a file")
 
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             f.read(1)  # Try to read one character
         return (True, "")
     except Exception as e:
-        return (False, f"Cannot read file: {str(e)}")
+        logger.warning("Cannot read prompt file %s: %s", file_path, e)
+        return (False, "Cannot read file; it must be UTF-8 text")
 
 
 def format_prompt_for_display(prompt: str, index: int, total: int) -> str:

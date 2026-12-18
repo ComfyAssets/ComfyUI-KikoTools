@@ -313,6 +313,8 @@ test('actual host preserves the widget through renderer changes, theme changes a
         await expect.poll(() => page.evaluate(() => LiteGraph.vueNodesMode)).toBe(renderer);
         await expect(loader).toHaveCount(1);
         await expect(loader).toBeVisible();
+        await expect(loader.locator('[data-folder-hint]')).toBeVisible();
+        await expect(loader.getByRole('combobox', { name: 'Allowed folders' }).locator('option')).toHaveText(['— Allowed folders —', 'input', 'output']);
         await loader.getByRole('button', { name: 'Select image cat & dog.png', exact: true }).click();
         await expect(loader.locator('[data-selection]')).toHaveText('cat & dog.png');
         const node = await page.evaluate(async () => {
@@ -347,6 +349,11 @@ test('actual host preserves the widget through renderer changes, theme changes a
     });
     await expect(loader).toHaveCount(1);
     await expect(loader.getByAltText('cat & dog.png', { exact: true })).toBeVisible();
+    // The workflow holds the picked image, and opening it selects the image again.
+    await expect(loader.locator('[data-selection]')).toHaveText('cat & dog.png');
+    await expect(loader.locator('[data-image-notice]')).toBeHidden();
+    const { input, selections } = await (await request.get(`${fixture}/__test__/state`)).json();
+    expect(Object.values(selections).at(-1).image.path).toBe(`${input}/cat & dog.png`);
     await page.evaluate(async () => {
         const { app } = await import('/scripts/app.js');
         app.graph.remove(app.graph._nodes[0]);
