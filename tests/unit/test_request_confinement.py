@@ -21,6 +21,7 @@ from kikotools.tools.model_downloader.custom import CustomDownloader
 from kikotools.tools.model_downloader.node import ModelDownloaderNode
 from kikotools.tools.model_settings.node import model_paths
 from kikotools.tools.xyz_helpers.lora_folder_batch.node import LoRAFolderBatchNode
+from kikotools.tools.xyz_helpers.lora_folder_sampler import KikoLoraFolderSamplerNode
 from tests.conftest import JsonPost
 
 SHARES = ["//unlisted/share/x", r"\\unlisted\share\x", r"\\?\UNC\unlisted\share\x"]
@@ -128,6 +129,36 @@ class TestNodesWithAPath:
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 LoRAFolderBatchNode().batch_loras(path, "1.0", "sequential")
             assert LoRAFolderBatchNode.IS_CHANGED(folder_path=path)
+            assert disk.about("unlisted") == [], path
+
+    def test_lora_folder_sampler(self, comfy, private, disk):
+        sampler = KikoLoraFolderSamplerNode
+        for path in spellings(private, "", comfy.models):
+            disk.seen.clear()
+            with pytest.raises(ValueError) as caught:
+                sampler().sample(
+                    None,
+                    None,
+                    None,
+                    None,
+                    {},
+                    0,
+                    1,
+                    1.0,
+                    "euler",
+                    "simple",
+                    1.0,
+                    path,
+                    1.0,
+                    1,
+                    True,
+                    "epoch",
+                )
+            with pytest.raises(ValueError) as batch:
+                LoRAFolderBatchNode().batch_loras(path, "1.0", "sequential")
+            assert str(batch.value).endswith(str(caught.value)), path
+            assert "allowed_folders.txt" in str(caught.value)
+            assert sampler.IS_CHANGED(folder=path)
             assert disk.about("unlisted") == [], path
 
     def test_checkpoint_folder(self, comfy, private, disk):

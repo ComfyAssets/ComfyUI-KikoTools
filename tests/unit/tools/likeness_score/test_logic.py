@@ -780,3 +780,100 @@ def test_the_gold_is_not_the_yellow_of_a_borderline_strip():
 
     assert red > green > blue
     assert sum(abs(a - b) for a, b in zip(logic.GOLD, YELLOW)) >= 60
+
+
+# --- the label band between each image and its score strip --------------------
+
+
+def labelled(images, names, best=-1, scores=None, style=None):
+    """The tiles without and with the label band."""
+    scores = scores or [0.5] * len(images)
+    plain = logic.add_strips(images, scores, style, best)
+    return plain, logic.add_strips(images, scores, style, best, names)
+
+
+def band_height(plain, images):
+    return plain.shape[1] - images.shape[1]  # the same as the score strip
+
+
+def band_rows(tile, plain, images):
+    """The rows of a tile that hold its label band, right below the image."""
+    top = images.shape[1]
+    return tile[top : top + band_height(plain, images)]
+
+
+@pytest.mark.parametrize("style", [None, [0.5, 0.1]])
+def test_the_band_goes_between_the_image_and_its_strip(style):
+    images = torch.rand(2, 96, 128, 3)
+
+    plain, tiles = labelled(images, ["epoch 1", "epoch 2"], style=style)
+
+    band = band_height(plain, images)
+    assert tiles.shape == (2, plain.shape[1] + band, 128, 3)
+    assert torch.equal(tiles[:, :96], images)
+    assert torch.equal(tiles[:, 96 + band :], plain[:, 96:])
+
+
+def test_the_band_is_dark_with_light_text():
+    images = torch.rand(1, 256, 256, 3)
+
+    plain, tiles = labelled(images, ["epoch 12"])
+
+    band = (band_rows(tiles[0], plain, images) * 255).round().int()
+    assert band[0, 0].tolist() == list(logic.LABEL_BAND)
+    assert max(logic.LABEL_BAND) < 40
+    assert band.amax().item() > 200  # the text
+
+
+def test_every_band_has_the_same_height_and_its_own_text():
+    images = torch.rand(1, 64, 64, 3).repeat(2, 1, 1, 1)
+
+    plain, tiles = labelled(images, ["a", "a much longer label"])
+
+    assert not torch.equal(
+        band_rows(tiles[0], plain, images), band_rows(tiles[1], plain, images)
+    )
+
+
+def test_a_long_label_is_shrunk_and_then_cut():
+    text, font = logic.fit_text("x" * 400, 120, 20)
+
+    assert text.endswith("…")
+    assert font.size == logic.MIN_FONT_SIZE
+    assert logic.fit_text("short", 120, 20)[0] == "short"
+
+
+def test_a_label_that_fits_after_shrinking_is_whole():
+    text, font = logic.fit_text("epoch 1200", 60, 30)
+
+    assert text == "epoch 1200"
+    assert font.size < 30
+
+
+def test_label_text_stays_inside_a_narrow_image():
+    images = torch.zeros(1, 512, 48, 3)
+
+    plain, tiles = labelled(images, ["a label far too long for this"])
+
+    band = band_rows(tiles[0], plain, images)
+    text = (band - band[0, 0]).abs().amax(dim=-1) > 0.3
+    columns = torch.where(text.any(dim=0))[0]
+    assert 0 < columns.min() and columns.max() < 47
+
+
+@pytest.mark.parametrize("size", [(87, 85), (128, 128), (1024, 1024)])
+def test_the_outline_covers_the_band_sides_but_not_its_text(size):
+    images = torch.zeros(1, *size, 3)
+
+    plain, tiles = labelled(images, ["epoch 7"], best=0)
+    _, unframed = labelled(images, ["epoch 7"], best=-1)
+
+    gold, edge = logic._outline_widths(min(size))
+    covered = gold + edge
+    tall = tiles.shape[1]
+    assert torch.equal(is_gold(tiles[0]), frame(tall, size[1], gold))
+    inside = band_rows(tiles[0], plain, images)[:, covered:-covered]
+    whole = band_rows(unframed[0], plain, images)
+
+    assert (whole - whole[-1, 0]).abs().amax().item() > 0.3  # the text
+    assert torch.equal(inside, whole[:, covered:-covered])

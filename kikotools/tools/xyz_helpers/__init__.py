@@ -6,6 +6,7 @@ from .text_encode_sampler_params import TextEncodeSamplerParamsNode
 from .flux_sampler_params import FluxSamplerParamsNode
 from .plot_sampler_params import PlotParametersNode
 from .lora_folder_batch import LoRAFolderBatchNode
+from .lora_folder_sampler import KikoLoraFolderSamplerNode
 
 __all__ = [
     "SamplerSelectHelperNode",
@@ -14,4 +15,5 @@ __all__ = [
     "FluxSamplerParamsNode",
     "PlotParametersNode",
     "LoRAFolderBatchNode",
+    "KikoLoraFolderSamplerNode",
 ]

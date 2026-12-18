@@ -133,6 +133,31 @@ def test_is_changed_follows_a_replaced_phrase(write_user_file):
     assert before != after and "emerald eyes" in after
 
 
+LINKED = [{"age": None, "eye_color": "Green"}, {"age": 30, "eye_color": None}]
+
+
+@pytest.mark.parametrize("linked", LINKED)
+def test_is_changed_is_stable_when_an_input_is_linked(linked):
+    # ComfyUI passes None for a linked input; ancestry covers its value, so
+    # the stamp must stay put or every queue reruns the text encoder.
+    first = CharacterHintFemaleNode.IS_CHANGED(**linked)
+    assert isinstance(first, str)
+    assert first == CharacterHintFemaleNode.IS_CHANGED(**linked)
+
+
+@pytest.mark.parametrize("linked", LINKED)
+def test_is_changed_follows_a_phrase_when_an_input_is_linked(write_user_file, linked):
+    before = CharacterHintFemaleNode.IS_CHANGED(**linked)
+    write_user_file({"eye_color": {"Green": "emerald eyes"}})
+    assert CharacterHintFemaleNode.IS_CHANGED(**linked) != before
+
+
+def test_is_changed_ignores_an_unrelated_trait_for_a_linked_age(write_user_file):
+    before = CharacterHintFemaleNode.IS_CHANGED(None, eye_color="Green")
+    write_user_file({"nose": {"Hawk": "a hawk nose"}})
+    assert CharacterHintFemaleNode.IS_CHANGED(None, eye_color="Green") == before
+
+
 def test_is_changed_survives_a_removed_option(write_user_file):
     write_user_file({"eye_color": {"Green": None}})
     stamp = CharacterHintFemaleNode.IS_CHANGED(30, eye_color="Green")

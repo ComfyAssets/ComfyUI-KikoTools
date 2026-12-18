@@ -1,7 +1,7 @@
 """ComfyUI node implementation for Project File Path."""
 
 from datetime import date
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from ...base import ComfyAssetsBaseNode
 from .logic import SEPARATOR_OPTIONS, build_project_path
@@ -60,10 +60,11 @@ class ProjectFilePathNode(ComfyAssetsBaseNode):
     CATEGORY = "🫶 ComfyAssets/🛠️ Utils"
 
     @classmethod
-    def IS_CHANGED(cls, date_folder: bool = False, **kwargs) -> str:
+    def IS_CHANGED(cls, date_folder: Optional[bool] = False, **kwargs) -> str:
         # Output depends only on the inputs, except for the date folder:
         # re-run when the day changes so open workflows get the new date.
-        return _today().isoformat() if date_folder else ""
+        # ComfyUI passes None for a linked input, which may be on.
+        return _today().isoformat() if date_folder is not False else ""
 
     def generate_path(
         self,

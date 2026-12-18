@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Kiko LoRA Folder Sampler
+
+- New node: renders every LoRA in a folder with the same prompt, seed and
+  settings, and returns the images, a label for each and the count. An epoch
+  compare no longer needs a loader, sampler, decoder and label node per epoch.
+- Labels come from the number at the end of the file name with a prefix,
+  "epoch" by default ("step" for step-numbered runs). `every` renders every Nth
+  LoRA plus the last, `include_base` starts with the model without a LoRA, and a
+  file that is a copy of another one is rendered once.
+- The folder follows the same rules as LoRA Folder Batch: below `models/loras`,
+  or an allowed folder by its full path.
+- Two example workflows, for Krea 2 and MOSS Image, build a scored compare sheet
+  with a training photo first.
+
+### Kiko Likeness Score
+
+- New `show_labels` option (off by default, the last input): with `annotate` on,
+  each image gets its label on a dark band between the image and its score strip, so a compare sheet needs no
+  label nodes. Without `labels` the band says "image 0", "image 1", and so on. The
+  band is as tall as the score strip, a long label is made smaller and then cut,
+  and the gold outline goes around the band too. With it off the output is as
+  before.
+
+### Fixed
+
+- LoRA Folder Batch: with its folder connected to another node, new or changed
+  LoRAs in the folder were missed and the last listing was reused. A linked
+  folder now reruns the node every time. The check ignores linked patterns and
+  still applies any pattern set directly on the node.
+- Flux Sampler Params: a seed connected from another node was taken as fixed, so
+  a random seed string could reuse the last result. A linked seed now reruns.
+- Project File Path: with `date_folder` connected to another node and the
+  connected value true, the date folder did not move on to a new day. It now
+  does, as with the widget on.
+- Character Hint: with a trait connected to another node, an edit in the
+  options file to the phrase that trait selects could be missed until another
+  input changed. With a trait linked, any phrase edit in the options file now
+  reruns the node; a linked age or trait does not rerun it otherwise.
+
 ## 1.13.0
 
 ### Security
