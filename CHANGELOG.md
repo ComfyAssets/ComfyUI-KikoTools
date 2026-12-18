@@ -15,8 +15,9 @@
 - A LoRA (model strength) and skip-layer guidance can be put on every model.
 - Only `.safetensors` files are loaded; other model files are listed as
   skipped. The folder follows the same rules as Checkpoint Folder Iterator.
-- A node that uses the images or labels of an unconnected prompt stops with a
-  message that names it.
+- A node that uses the images or labels of an unconnected prompt does not run,
+  and neither do the nodes after it, with a message that names the prompt.
+  Branches that use only connected prompts still finish.
 - Two example workflows, for Krea 2 and MOSS Image, score each prompt's models
   against a training photo.
 

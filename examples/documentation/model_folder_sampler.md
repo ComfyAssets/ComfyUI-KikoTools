@@ -59,8 +59,9 @@ Iterator.
 | `settings` | STRING | For each model the settings it got and where each came from, then the files that were skipped |
 
 **An unconnected prompt.** When `positive_2` is not connected, `images_2` and `labels_2` have nothing to give. A node
-that uses one of them stops the run with "positive_2 is not connected; connect it to use images_2". Connect the prompt
-or remove the nodes behind it.
+that uses one of them does not run: ComfyUI shows "positive_2 is not connected; connect it to use images_2" for it, and
+the nodes after it do not run either. Branches that use only connected prompts still finish, so a Save Image on
+`images_1` saves its sheet. Connect the prompt or remove the nodes behind it.
 
 ## Which models are rendered
 1. Every `.safetensors` file in the folder and its subfolders, in natural order.
@@ -100,8 +101,9 @@ For example `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`. The CFG is
 - A model that fails to load or sample stops the run with an error naming the file.
 - Each image must be one image of the same size as the others; a video latent, for example, is refused.
 - The node runs again when an input changes, when a model or skipped file in the folder is added, removed or changed,
-  when the LoRA file changes, or when `model_settings.json` changes. An edit to a sidecar alone is not noticed until
-  something else changes. With `folder` connected to another node it runs every time.
+  when the LoRA file changes (with `lora_name` connected to another node, when any LoRA file changes), or when
+  `model_settings.json` changes. An edit to a sidecar alone is not noticed until something else changes. With `folder`
+  connected to another node it runs every time.
 
 ## Example workflows
 Both examples render four prompts. Each prompt's images and labels go to their own **Kiko Likeness Score**, with the

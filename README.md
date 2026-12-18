@@ -535,7 +535,7 @@ Renders every diffusion model of a folder in one run: it loads a model, samples 
   - **`slg_single_layers`**, **`slg_double_layers`**, **`slg_start`**, **`slg_end`** (optional): skip-layer guidance with core SkipLayerGuidanceDiTSimple, off while both layer fields are empty
   - **`include_pattern`**, **`exclude_pattern`**, **`label_prefix`** (optional)
 - **Outputs**: `images_1`/`labels_1` to `images_4`/`labels_4`, `count`, and `settings` (what each model got and where it came from, then the skipped files). Labels read `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`
-- A node that uses the images or labels of an unconnected prompt stops the run with "positive_N is not connected; connect it to use images_N"
+- A node that uses the images or labels of an unconnected prompt does not run, and neither do the nodes after it: ComfyUI shows "positive_N is not connected; connect it to use images_N". Branches that use only connected prompts still finish
 - A cancel stops the run before the next model; a model that fails names its file
 
 Two example workflows, four prompts each scored against a training photo: [Krea 2](examples/workflows/model_folder_sampler_krea2_example.json) and [MOSS Image](examples/workflows/model_folder_sampler_moss_example.json). See the [docs](examples/documentation/model_folder_sampler.md).
