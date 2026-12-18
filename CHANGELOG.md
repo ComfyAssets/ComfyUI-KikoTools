@@ -34,6 +34,9 @@
   a random seed string could reuse the last result. A linked seed now reruns.
 - Project File Path: with `date_folder` connected to another node, the date
   folder did not move on to a new day. It now does, as with the widget on.
+- Character Hint: with the age or a trait connected to another node, an edited
+  options file was missed until another input changed. The node now runs every
+  time when one of those is linked.
 
 ## 1.13.0
 

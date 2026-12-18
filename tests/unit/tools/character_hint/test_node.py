@@ -133,6 +133,17 @@ def test_is_changed_follows_a_replaced_phrase(write_user_file):
     assert before != after and "emerald eyes" in after
 
 
+@pytest.mark.parametrize(
+    "linked", [{"age": None, "eye_color": "Green"}, {"age": 30, "eye_color": None}]
+)
+def test_is_changed_reruns_when_an_input_is_linked(linked):
+    # ComfyUI passes None for a linked input: the phrase it picks is unknown,
+    # so an edit of the options file could not show in the stamp.
+    first = CharacterHintFemaleNode.IS_CHANGED(**linked)
+    second = CharacterHintFemaleNode.IS_CHANGED(**linked)
+    assert first != first and first != second
+
+
 def test_is_changed_survives_a_removed_option(write_user_file):
     write_user_file({"eye_color": {"Green": None}})
     stamp = CharacterHintFemaleNode.IS_CHANGED(30, eye_color="Green")

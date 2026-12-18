@@ -1,6 +1,6 @@
 """Character Hint nodes: dropdowns in, one plain-text hint out."""
 
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 from ...base.base_node import ComfyAssetsBaseNode
 from . import logic, options
@@ -43,8 +43,17 @@ class _CharacterHintNode(ComfyAssetsBaseNode):
         }
 
     @classmethod
-    def IS_CHANGED(cls, age: int, extra: str = "", **values: str) -> str:
-        """The hint text itself, so an edited options file reruns the node."""
+    def IS_CHANGED(
+        cls, age: Optional[int], extra: str = "", **values: Optional[str]
+    ) -> Union[str, float]:
+        """
+        The hint text itself, so an edited options file reruns the node.
+
+        ComfyUI passes None for a linked input; the phrase it picks is unknown
+        until the run, so that gives NaN and the node always runs.
+        """
+        if age is None or None in values.values():
+            return float("nan")
         try:
             return logic.build_hint(cls.GENDER, age, values, extra, options.tables())
         except ValueError as exc:
