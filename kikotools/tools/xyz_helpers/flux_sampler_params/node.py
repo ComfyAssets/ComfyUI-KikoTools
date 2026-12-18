@@ -133,8 +133,10 @@ class FluxSamplerParamsNode(ComfyAssetsBaseNode):
         Re-run every time when seeds are random, otherwise use a stable hash.
 
         NaN never compares equal to itself, so ComfyUI re-executes the node.
+        ComfyUI passes None for a linked seed, which may be random too.
         """
-        if seed_string_is_random(str(kwargs.get("seed", ""))):
+        seed = kwargs.get("seed", "")
+        if seed is None or seed_string_is_random(str(seed)):
             return float("nan")
         widgets = {
             key: value for key, value in kwargs.items() if isinstance(value, str)

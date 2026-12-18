@@ -102,6 +102,10 @@ class TestIsChanged:
     def test_random_seed_is_nan(self):
         assert math.isnan(FluxSamplerParamsNode.IS_CHANGED(seed="1, ?"))
 
+    def test_linked_seed_is_nan(self):
+        # ComfyUI passes None for a linked input; the seed may be random.
+        assert math.isnan(FluxSamplerParamsNode.IS_CHANGED(seed=None, steps="20"))
+
     def test_empty_seed_is_nan(self):
         assert math.isnan(FluxSamplerParamsNode.IS_CHANGED(seed=""))
 

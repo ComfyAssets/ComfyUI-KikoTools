@@ -30,6 +30,8 @@
 - LoRA Folder Batch: with its folder or a pattern connected to another node,
   new or changed LoRAs in the folder were missed and the last listing was reused.
   The node now runs every time when one of those inputs is linked.
+- Flux Sampler Params: a seed connected from another node was taken as fixed, so
+  a random seed string could reuse the last result. A linked seed now reruns.
 
 ## 1.13.0
 
