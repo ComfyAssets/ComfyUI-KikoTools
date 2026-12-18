@@ -32,6 +32,8 @@
   The node now runs every time when one of those inputs is linked.
 - Flux Sampler Params: a seed connected from another node was taken as fixed, so
   a random seed string could reuse the last result. A linked seed now reruns.
+- Project File Path: with `date_folder` connected to another node, the date
+  folder did not move on to a new day. It now does, as with the widget on.
 
 ## 1.13.0
 

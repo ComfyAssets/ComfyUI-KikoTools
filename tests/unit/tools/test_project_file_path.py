@@ -166,6 +166,15 @@ class TestNode:
         monkeypatch.setattr(node_mod, "_today", lambda: date(2026, 10, 14))
         assert ProjectFilePathNode.IS_CHANGED(date_folder=True) != first
 
+    def test_is_changed_tracks_date_when_date_folder_is_linked(self, monkeypatch):
+        # ComfyUI passes None for a linked input; it may be on, so follow the day.
+        from kikotools.tools.project_file_path import node as node_mod
+
+        monkeypatch.setattr(node_mod, "_today", lambda: TODAY)
+        first = ProjectFilePathNode.IS_CHANGED(date_folder=None)
+        monkeypatch.setattr(node_mod, "_today", lambda: date(2026, 10, 14))
+        assert ProjectFilePathNode.IS_CHANGED(date_folder=None) != first
+
 
 def test_registered():
     from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
