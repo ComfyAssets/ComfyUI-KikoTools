@@ -290,24 +290,28 @@ class LoRAFolderBatchNode(ComfyAssetsBaseNode):
 
         Returns a hash of the matching files with their mtimes plus the
         relevant inputs, so downstream nodes stay cached otherwise. ComfyUI
-        passes None for a linked input; its value is unknown until the run,
-        so the folder or a pattern being None gives NaN, without scanning.
+        passes None for a linked input. An unknown folder gives NaN, without
+        scanning. An unknown pattern counts as "", so the stamp lists every
+        file the run could match; a change upstream reruns the node through
+        its ancestry.
         """
-        linked = ("folder_path", "include_pattern", "exclude_pattern")
-        if any(kwargs.get(key, "") is None for key in linked):
+        if kwargs.get("folder_path", "") is None:
             return float("nan")
+        patterns = ("include_pattern", "exclude_pattern")
+        kwargs = {
+            key: ("" if key in patterns and value is None else value)
+            for key, value in kwargs.items()
+        }
         folder_path = str(kwargs.get("folder_path", "."))
         try:
             files = get_lora_file_mtimes(folder_path)
         except FolderNotAllowedError:  # batch_loras tells the user
             files = []
-        if kwargs.get("include_pattern") or kwargs.get("exclude_pattern"):
+        include = kwargs.get("include_pattern", "")
+        exclude = kwargs.get("exclude_pattern", "")
+        if include or exclude:
             keep = set(
-                filter_loras_by_pattern(
-                    [name for name, _ in files],
-                    kwargs.get("include_pattern", "") or "",
-                    kwargs.get("exclude_pattern", "") or "",
-                )
+                filter_loras_by_pattern([name for name, _ in files], include, exclude)
             )
             files = [(name, mtime) for name, mtime in files if name in keep]
 

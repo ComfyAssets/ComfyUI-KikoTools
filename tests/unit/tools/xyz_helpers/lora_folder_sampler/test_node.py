@@ -182,28 +182,52 @@ class TestIsChanged:
         os.utime(target, (stat.st_atime, stat.st_mtime + 60))
         assert before != KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
 
-    @pytest.mark.parametrize(
-        "linked",
-        [
-            {"folder": None},
-            {"folder": "run", "include_pattern": None},
-            {"folder": "run", "exclude_pattern": None},
-        ],
-    )
-    def test_a_linked_input_reruns_without_scanning(
-        self, run_folder, monkeypatch, linked
-    ):
-        # ComfyUI passes None for a linked input to IS_CHANGED: the value is
-        # unknown, so the folder cannot be hashed and the node must run.
+    def test_a_linked_folder_reruns_without_scanning(self, run_folder, monkeypatch):
+        # ComfyUI passes None for a linked input to IS_CHANGED: an unknown
+        # folder cannot be hashed, so the node must run.
         scans = []
         monkeypatch.setattr(
             node_module, "list_candidates", lambda *args: scans.append(args) or []
         )
-        first = KikoLoraFolderSamplerNode.IS_CHANGED(**linked)
-        second = KikoLoraFolderSamplerNode.IS_CHANGED(**linked)
+        first = KikoLoraFolderSamplerNode.IS_CHANGED(folder=None)
+        second = KikoLoraFolderSamplerNode.IS_CHANGED(folder=None)
         assert scans == []
         assert first != first and second != second
-        assert first != second
+
+    @pytest.mark.parametrize("linked", ["include_pattern", "exclude_pattern"])
+    def test_a_linked_pattern_hashes_every_file(self, run_folder, linked):
+        # An unknown pattern counts as no filter: the stamp covers a superset
+        # of what the run can match, and ancestry covers the pattern itself.
+        stamp = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", **{linked: None})
+        assert stamp == KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
+        assert stamp == KikoLoraFolderSamplerNode.IS_CHANGED(
+            folder="run", **{linked: None}
+        )
+
+    @pytest.mark.parametrize("linked", ["include_pattern", "exclude_pattern"])
+    def test_a_linked_pattern_follows_a_new_file(self, run_folder, linked):
+        before = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", **{linked: None})
+        (run_folder / "my-character-000004.safetensors").write_bytes(b"4")
+        after = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", **{linked: None})
+        assert before != after
+
+    @pytest.mark.parametrize("linked", ["include_pattern", "exclude_pattern"])
+    def test_a_linked_pattern_follows_an_mtime(self, run_folder, linked):
+        target = run_folder / "my-character-000002.safetensors"
+        before = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", **{linked: None})
+        stat = target.stat()
+        os.utime(target, (stat.st_atime, stat.st_mtime + 60))
+        after = KikoLoraFolderSamplerNode.IS_CHANGED(folder="run", **{linked: None})
+        assert before != after
+
+    def test_a_linked_pattern_keeps_the_other_one(self, run_folder):
+        some = KikoLoraFolderSamplerNode.IS_CHANGED(
+            folder="run", include_pattern="000001", exclude_pattern=None
+        )
+        assert some == KikoLoraFolderSamplerNode.IS_CHANGED(
+            folder="run", include_pattern="000001"
+        )
+        assert some != KikoLoraFolderSamplerNode.IS_CHANGED(folder="run")
 
     def test_a_file_gone_meanwhile_still_hashes(self, tmp_path):
         assert node_module._mtime(str(tmp_path / "gone.safetensors")) == -1.0

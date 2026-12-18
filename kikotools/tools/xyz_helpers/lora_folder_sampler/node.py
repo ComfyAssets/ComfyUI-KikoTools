@@ -214,13 +214,15 @@ class KikoLoraFolderSamplerNode(ComfyAssetsBaseNode):
 
         When the folder cannot be listed this gives NaN, which never equals
         itself, so the node runs and sample() reports the error. ComfyUI
-        passes None for a linked input here; its value is unknown until the
-        run, so that gives NaN too, without scanning.
+        passes None for a linked input here; an unknown folder gives NaN
+        too, without scanning. An unknown pattern counts as no filter, so
+        the stamp covers every file the run could match; a change upstream
+        reruns the node through its ancestry.
         """
-        include = kwargs.get("include_pattern", "")
-        exclude = kwargs.get("exclude_pattern", "")
-        if folder is None or include is None or exclude is None:
+        if folder is None:
             return float("nan")
+        include = kwargs.get("include_pattern") or ""
+        exclude = kwargs.get("exclude_pattern") or ""
         try:
             files = list_candidates(str(folder), include, exclude)
         except Exception:  # noqa: BLE001 - sample() tells the user
