@@ -109,12 +109,18 @@ class FakeComfy:
         }.items():
             monkeypatch.setitem(sys.modules, name, module)
 
-    @staticmethod
-    def is_oom(error):
-        """As core's: the OOM type, or an accelerator error saying so."""
+    # As core's ACCELERATOR_ERROR: RuntimeError only where torch has no
+    # AcceleratorError. A test sets it to RuntimeError to model older torch.
+    accelerator_error = getattr(torch, "AcceleratorError", RuntimeError)
+
+    def is_oom(self, error):
+        """As core's: the OOM type, or an accelerator error coded or saying so."""
         if isinstance(error, torch.cuda.OutOfMemoryError):
             return True
-        return isinstance(error, RuntimeError) and "out of memory" in str(error)
+        return isinstance(error, self.accelerator_error) and (
+            getattr(error, "error_code", None) == 2
+            or "out of memory" in str(error).lower()
+        )
 
     def _maybe_fail(self, step):
         if step in self.fail:
@@ -446,15 +452,21 @@ class TestErrors:
             render_models(PLANS, inputs())
 
 
+needs_accelerator_error = pytest.mark.skipif(
+    not hasattr(torch, "AcceleratorError"), reason="torch has no AcceleratorError"
+)
+
+
 class TestOutOfMemory:
     """An OOM reaches ComfyUI as itself, so its own OOM handling runs."""
 
     def _assert_raised_as_itself(self, fakes, oom):
+        message = str(oom)
         with pytest.raises(type(oom)) as caught:
             render_models(PLANS, inputs())
         assert caught.value is oom
         assert "K/a.safetensors" in str(caught.value)
-        assert "out of memory" in str(caught.value)
+        assert message in str(caught.value)
         assert fakes.names().count("load") == 1  # the next model never loads
         assert fakes.names()[-1] == "soft_empty_cache"  # cleanup ran
         return caught.value
@@ -466,10 +478,40 @@ class TestOutOfMemory:
         raised = self._assert_raised_as_itself(comfy_fakes, oom)
         assert comfy_fakes.is_oom(raised)
 
-    def test_an_accelerator_oom_core_recognizes_is_not_wrapped(self, comfy_fakes):
+    @needs_accelerator_error
+    @pytest.mark.parametrize(
+        "message, code",
+        [("CUDA error: Out Of Memory", None), ("CUDA error: code 2", 2)],
+        ids=["message", "error_code"],
+    )
+    def test_an_accelerator_oom_core_recognizes_is_not_wrapped(
+        self, comfy_fakes, message, code
+    ):
+        oom = torch.AcceleratorError(message)
+        if code is not None:
+            oom.error_code = code
+        comfy_fakes.fail["sample"] = oom
+        raised = self._assert_raised_as_itself(comfy_fakes, oom)
+        assert comfy_fakes.is_oom(raised)
+        assert getattr(raised, "error_code", None) == code
+        assert "unload_model_and_clones" in comfy_fakes.names()
+
+    @needs_accelerator_error
+    def test_a_plain_runtime_error_is_wrapped_where_torch_has_accelerator_error(
+        self, comfy_fakes
+    ):
+        cause = RuntimeError("CUDA error: out of memory")  # not the class core checks
+        comfy_fakes.fail["sample"] = cause
+        with pytest.raises(RuntimeError, match="Model Folder Sampler") as caught:
+            render_models(PLANS, inputs())
+        assert caught.value.__cause__ is cause
+
+    def test_older_torch_falls_back_to_runtime_error(self, comfy_fakes):
+        comfy_fakes.accelerator_error = RuntimeError  # torch without AcceleratorError
         oom = RuntimeError("CUDA error: out of memory")
         comfy_fakes.fail["sample"] = oom
-        self._assert_raised_as_itself(comfy_fakes, oom)
+        raised = self._assert_raised_as_itself(comfy_fakes, oom)
+        assert comfy_fakes.is_oom(raised)
         assert "unload_model_and_clones" in comfy_fakes.names()
 
     def test_an_older_comfy_without_is_oom_checks_the_type(self, monkeypatch):
