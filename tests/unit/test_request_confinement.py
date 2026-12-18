@@ -22,6 +22,9 @@ from kikotools.tools.model_downloader.node import ModelDownloaderNode
 from kikotools.tools.model_settings.node import model_paths
 from kikotools.tools.xyz_helpers.lora_folder_batch.node import LoRAFolderBatchNode
 from kikotools.tools.xyz_helpers.lora_folder_sampler import KikoLoraFolderSamplerNode
+from kikotools.tools.xyz_helpers.model_folder_sampler import (
+    KikoModelFolderSamplerNode,
+)
 from tests.conftest import JsonPost
 
 SHARES = ["//unlisted/share/x", r"\\unlisted\share\x", r"\\?\UNC\unlisted\share\x"]
@@ -166,6 +169,35 @@ class TestNodesWithAPath:
             disk.seen.clear()
             with pytest.raises(ValueError, match="allowed_folders.txt"):
                 list_checkpoint_entries(path)
+            assert disk.about("unlisted") == [], path
+
+    def test_model_folder_sampler(self, comfy, private, disk):
+        sampler = KikoModelFolderSamplerNode
+        for path in spellings(private, "", comfy.models):
+            disk.seen.clear()
+            with pytest.raises(ValueError) as caught:
+                sampler().sample(
+                    None,
+                    None,
+                    None,
+                    {},
+                    0,
+                    path,
+                    "default",
+                    "None",
+                    1.0,
+                    1,
+                    1.0,
+                    "euler",
+                    "simple",
+                    1.0,
+                    True,
+                )
+            with pytest.raises(ValueError) as iterator:
+                list_checkpoint_entries(path, folder_key="diffusion_models")
+            assert str(caught.value) == str(iterator.value), path
+            assert "allowed_folders.txt" in str(caught.value)
+            assert sampler.IS_CHANGED(folder=path) != sampler.IS_CHANGED(folder=path)
             assert disk.about("unlisted") == [], path
 
     def test_a_relative_folder_stays_in_its_model_root(self, comfy, private, disk):

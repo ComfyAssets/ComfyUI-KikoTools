@@ -113,6 +113,39 @@ def model_override(overrides: dict, model_name: str) -> Dict[str, Any]:
     return {}
 
 
+def recommended_settings(
+    model: str,
+    widgets: Dict[str, Any],
+    use_model: Dict[str, bool],
+    label: Optional[str] = None,
+) -> Tuple[Dict[str, Any], str]:
+    """
+    The steps, cfg, sampler and scheduler for a model, and where each came from.
+
+    `model` is a name relative to the model folders or a full path in one of
+    them or in an allowed folder. `widgets` holds the fallback of each field
+    and `use_model` whether the model's own value may replace it. The info
+    text starts with `label` (the model by default).
+    """
+    overrides = load_overrides()
+    sources = [("override", model_override(overrides, model))]
+    sidecar = find_sidecar(model_paths(model), lora_manager_sidecar_root())
+    header = label or model
+    if sidecar is None:
+        header = f"{header}: no Civitai info found"
+    else:
+        sources += sources_from_sidecar(sidecar, SAMPLERS, SCHEDULERS)
+    values, info = resolve(
+        sources,
+        widgets,
+        use_model,
+        SAMPLERS,
+        SCHEDULERS,
+        {k: overrides.get(k) or {} for k in ("samplers", "schedulers")},
+    )
+    return values, f"{header}\n{info}"
+
+
 class ModelRecommendedSettingsNode(ComfyAssetsBaseNode):
     """
     Steps, CFG, sampler and scheduler recommended for a model.
@@ -188,17 +221,8 @@ class ModelRecommendedSettingsNode(ComfyAssetsBaseNode):
         use_model_sampler: bool = True,
         use_model_scheduler: bool = True,
     ) -> Tuple[int, float, str, str, str]:
-        overrides = load_overrides()
-        sources = [("override", model_override(overrides, model_name))]
-        sidecar = find_sidecar(model_paths(model_name), lora_manager_sidecar_root())
-        if sidecar is None:
-            header = f"{model_name}: no Civitai info found"
-        else:
-            header = model_name
-            sources += sources_from_sidecar(sidecar, SAMPLERS, SCHEDULERS)
-
-        values, info = resolve(
-            sources,
+        values, info = recommended_settings(
+            model_name,
             {
                 "steps": steps,
                 "cfg": cfg,
@@ -211,11 +235,7 @@ class ModelRecommendedSettingsNode(ComfyAssetsBaseNode):
                 "sampler": use_model_sampler,
                 "scheduler": use_model_scheduler,
             },
-            SAMPLERS,
-            SCHEDULERS,
-            {k: overrides.get(k) or {} for k in ("samplers", "schedulers")},
         )
-        info = f"{header}\n{info}"
         self.log_info(info.replace("\n", "; "))
         return (
             int(values["steps"]),
