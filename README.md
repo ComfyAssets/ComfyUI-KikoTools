@@ -159,6 +159,7 @@ Advanced parameter management tools adapted from [comfyui-essentials-nodes](http
 |------|-------------|----------|
 | [🎛️ Flux Sampler Params](#️-flux-sampler-params) | FLUX-optimized parameter generator with batch support | 🧰 xyz-helpers |
 | [📁 LoRA Folder Batch](#-lora-folder-batch) | Batch process multiple LoRAs from folders | 🧰 xyz-helpers |
+| [🧪 Kiko LoRA Folder Sampler](#-kiko-lora-folder-sampler) | Render one image per LoRA in a folder, with labels, in one node | 🧰 xyz-helpers |
 | [🔁 Checkpoint Folder Iterator](#-checkpoint-folder-iterator) | Load one checkpoint per queued run from a folder | 🧰 xyz-helpers |
 | [🧩 Model Compare Sheet](#-model-compare-sheet) | Save each run's image and rebuild a labeled contact sheet | 🧰 xyz-helpers |
 | [📊 Plot Parameters](#-plot-parameters) | Visualize parameter effects with graphs | 🧰 xyz-helpers |
@@ -503,6 +504,22 @@ Automated batch processing for multiple LoRA models from folders.
 
 ![LoRA Folder Batch Example](examples/workflows/xyz_helpers_lora_testing.png)
 
+#### 🧪 Kiko LoRA Folder Sampler
+Renders every LoRA of a training run in one node: the same prompt, seed and settings for each, with only the LoRA changing. It returns the images as one batch, a label for each and the count, ready for [Kiko Likeness Score](#-kiko-likeness-score) and a grid. An epoch compare needs a handful of nodes instead of one loader, sampler, decoder and label per epoch.
+
+- **Inputs**: the KSampler inputs (`model`, `vae`, `positive`, `negative`, `latent`, `seed`, `steps`, `cfg`, `sampler_name`, `scheduler`, `denoise`), shared by every tile, and:
+  - **`folder`**: a folder below `models/loras`, or an [allowed folder](#-allowed-folders) by its full path
+  - **`strength`**: the model strength of each LoRA (the text encoder is not changed, as with LoraLoaderModelOnly)
+  - **`every`**: render the Nth, 2Nth, ... LoRA; the last one is always rendered. With 64 epochs and `every` 4 that is epochs 4, 8, ... 64
+  - **`include_base`**: start with a tile of the model without a LoRA, labelled "no LoRA"
+  - **`label_prefix`**: labels are the prefix and the number at the end of the file name, so `my-character-000012.safetensors` is "epoch 12". Use `step` for trainers that number their files by step. A file without a number is labelled with its name
+  - **`include_pattern`**, **`exclude_pattern`** (optional): regex filters on the file names, as in LoRA Folder Batch
+- **Outputs**: `images` (one per tile, in natural file order), `labels` (one per line, same order) and `count`
+- A file that is a byte-for-byte copy of another one is rendered once: trainers often save the final LoRA as a copy of the last epoch
+- The latent must have a batch size of 1. Each LoRA goes on a copy of the model, so the model you connect is never changed, and a cancel stops the run between tiles
+
+Two example workflows build a compare sheet with a training photo first: [Krea 2](examples/workflows/lora_folder_sampler_krea2_example.json) and [MOSS Image](examples/workflows/lora_folder_sampler_moss_example.json). See the [docs](examples/documentation/lora_folder_sampler.md).
+
 #### 🔁 Checkpoint Folder Iterator
 Run the same prompt through every checkpoint in a folder, one model per queued run.
 
@@ -614,7 +631,7 @@ D:\Datasets
 D:\My Pictures\training
 ```
 
-- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Checkpoint Folder Iterator and Model Recommended Settings. The two folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Kiko LoRA Folder Sampler, Checkpoint Folder Iterator and Model Recommended Settings. The three folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
 - Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
 - Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
 - A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
@@ -1183,6 +1200,7 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **Kiko Likeness Score** | Score how close each image is to a person's reference photos, and to a training set's look | ✅ Complete | [Docs](#-kiko-likeness-score) |
 | **Flux Sampler Params** | FLUX-optimized parameter generator with batch support | ✅ Complete | [Docs](examples/documentation/flux_sampler_params.md) |
 | **LoRA Folder Batch** | Batch process multiple LoRAs from folders | ✅ Complete | [Docs](examples/documentation/lora_folder_batch.md) |
+| **Kiko LoRA Folder Sampler** | Render one image per LoRA in a folder, with labels, in one node | ✅ Complete | [Docs](examples/documentation/lora_folder_sampler.md) |
 | **Plot Parameters** | Visualize parameter effects with graphs | ✅ Complete | [Docs](examples/documentation/plot_parameters.md) |
 | **Sampler Select Helper** | Intelligent sampler selection with recommendations | ✅ Complete | [Docs](examples/documentation/sampler_select_helper.md) |
 | **Scheduler Select Helper** | Optimal scheduler selection for samplers | ✅ Complete | [Docs](examples/documentation/scheduler_select_helper.md) |

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Kiko LoRA Folder Sampler
+
+- New node: renders every LoRA in a folder with the same prompt, seed and
+  settings, and returns the images, a label for each and the count. An epoch
+  compare no longer needs a loader, sampler, decoder and label node per epoch.
+- Labels come from the number at the end of the file name with a prefix,
+  "epoch" by default ("step" for step-numbered runs). `every` renders every Nth
+  LoRA plus the last, `include_base` starts with the model without a LoRA, and a
+  file that is a copy of another one is rendered once.
+- The folder follows the same rules as LoRA Folder Batch: below `models/loras`,
+  or an allowed folder by its full path.
+- Two example workflows, for Krea 2 and MOSS Image, build a scored compare sheet
+  with a training photo first.
+
 ### Kiko Likeness Score
 
 - New `show_labels` option (off by default, the last input): with `annotate` on,
