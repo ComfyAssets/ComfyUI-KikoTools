@@ -90,8 +90,13 @@ def resolve_scan_targets(folder_path: str, folder_key: str) -> List[ScanTarget]:
     return targets
 
 
-def scan_model_entries(folder_path: str, folder_key: str) -> List[Tuple[str, str]]:
-    """Return naturally sorted (relative_name, absolute_path) for every .safetensors."""
+def scan_model_entries(
+    folder_path: str, folder_key: str, extensions: Tuple[str, ...] = (".safetensors",)
+) -> List[Tuple[str, str]]:
+    """Naturally sorted (relative_name, absolute_path) of the files with an extension.
+
+    Only .safetensors files by default.
+    """
     entries: Dict[str, str] = {}
     for directory, base in resolve_scan_targets(folder_path, folder_key):
         if not os.path.isdir(directory):
@@ -102,7 +107,7 @@ def scan_model_entries(folder_path: str, folder_key: str) -> List[Tuple[str, str
         for root, _, files in os.walk(directory):
             for file in files:
                 full = os.path.join(root, file)
-                if not file.endswith(".safetensors"):
+                if not file.endswith(extensions):
                     continue
                 if limits is not None and leads_outside(full, limits):
                     continue

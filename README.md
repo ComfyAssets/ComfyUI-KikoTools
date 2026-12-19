@@ -160,6 +160,7 @@ Advanced parameter management tools adapted from [comfyui-essentials-nodes](http
 | [🎛️ Flux Sampler Params](#️-flux-sampler-params) | FLUX-optimized parameter generator with batch support | 🧰 xyz-helpers |
 | [📁 LoRA Folder Batch](#-lora-folder-batch) | Batch process multiple LoRAs from folders | 🧰 xyz-helpers |
 | [🧪 Kiko LoRA Folder Sampler](#-kiko-lora-folder-sampler) | Render one image per LoRA in a folder, with labels, in one node | 🧰 xyz-helpers |
+| [🧪 Kiko Model Folder Sampler](#-kiko-model-folder-sampler) | Render every diffusion model in a folder with up to four prompts, one model in memory at a time | 🧰 xyz-helpers |
 | [🔁 Checkpoint Folder Iterator](#-checkpoint-folder-iterator) | Load one checkpoint per queued run from a folder | 🧰 xyz-helpers |
 | [🧩 Model Compare Sheet](#-model-compare-sheet) | Save each run's image and rebuild a labeled contact sheet | 🧰 xyz-helpers |
 | [📊 Plot Parameters](#-plot-parameters) | Visualize parameter effects with graphs | 🧰 xyz-helpers |
@@ -522,6 +523,23 @@ Renders every LoRA of a training run in one node: the same prompt, seed and sett
 
 Two example workflows build a compare sheet with a training photo first: [Krea 2](examples/workflows/lora_folder_sampler_krea2_example.json) and [MOSS Image](examples/workflows/lora_folder_sampler_moss_example.json). See the [docs](examples/documentation/lora_folder_sampler.md).
 
+#### 🧪 Kiko Model Folder Sampler
+Renders every diffusion model of a folder in one run: it loads a model, samples up to four prompts with it, and unloads it before the next, so memory holds one model at a time. Each prompt gets its own images and labels, ready for [Kiko Likeness Score](#-kiko-likeness-score) and a grid. A model sweep is one click instead of one queued run per model, and Likeness Score can outline the best model of the sheet.
+
+- **Inputs**: `vae`, `positive_1` (and optional `positive_2` to `positive_4`), one `negative`, `latent` (batch 1), `seed`, `denoise`, and:
+  - **`folder`**: a folder below `models/diffusion_models`, subfolders included, or an [allowed folder](#-allowed-folders) by its full path. Only `.safetensors` files are loaded; other model files are listed as skipped
+  - **`weight_dtype`**: as in Load Diffusion Model
+  - **`lora_name`**, **`lora_strength`**: a LoRA on every model, model strength only ("None" for none)
+  - **`steps`**, **`cfg`**, **`sampler_name`**, **`scheduler`**: the fallbacks
+  - **`use_model_settings`**: each model gets its recommended settings, found as [Model Recommended Settings](#-model-recommended-settings) finds them; off gives every model the fallbacks
+  - **`slg_single_layers`**, **`slg_double_layers`**, **`slg_start`**, **`slg_end`** (optional): skip-layer guidance with core SkipLayerGuidanceDiTSimple, off while both layer fields are empty
+  - **`include_pattern`**, **`exclude_pattern`**, **`label_prefix`** (optional)
+- **Outputs**: `images_1`/`labels_1` to `images_4`/`labels_4`, `count`, and `settings` (what each model got and where it came from, then the skipped files). Labels read `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`
+- A node that uses the images or labels of an unconnected prompt does not run, and neither do the nodes after it: ComfyUI shows "positive_N is not connected; connect it to use images_N". Branches that use only connected prompts still finish
+- A cancel stops the run before the next model; a model that fails names its file
+
+Two example workflows, four prompts each scored against a training photo: [Krea 2](examples/workflows/model_folder_sampler_krea2_example.json) and [MOSS Image](examples/workflows/model_folder_sampler_moss_example.json). See the [docs](examples/documentation/model_folder_sampler.md).
+
 #### 🔁 Checkpoint Folder Iterator
 Run the same prompt through every checkpoint in a folder, one model per queued run.
 
@@ -633,7 +651,7 @@ D:\Datasets
 D:\My Pictures\training
 ```
 
-- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Kiko LoRA Folder Sampler, Checkpoint Folder Iterator and Model Recommended Settings. The three folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Kiko LoRA Folder Sampler, Kiko Model Folder Sampler, Checkpoint Folder Iterator and Model Recommended Settings. The folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
 - Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
 - Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
 - A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
@@ -1203,6 +1221,7 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **Flux Sampler Params** | FLUX-optimized parameter generator with batch support | ✅ Complete | [Docs](examples/documentation/flux_sampler_params.md) |
 | **LoRA Folder Batch** | Batch process multiple LoRAs from folders | ✅ Complete | [Docs](examples/documentation/lora_folder_batch.md) |
 | **Kiko LoRA Folder Sampler** | Render one image per LoRA in a folder, with labels, in one node | ✅ Complete | [Docs](examples/documentation/lora_folder_sampler.md) |
+| **Kiko Model Folder Sampler** | Render every diffusion model in a folder with up to four prompts | ✅ Complete | [Docs](examples/documentation/model_folder_sampler.md) |
 | **Plot Parameters** | Visualize parameter effects with graphs | ✅ Complete | [Docs](examples/documentation/plot_parameters.md) |
 | **Sampler Select Helper** | Intelligent sampler selection with recommendations | ✅ Complete | [Docs](examples/documentation/sampler_select_helper.md) |
 | **Scheduler Select Helper** | Optimal scheduler selection for samplers | ✅ Complete | [Docs](examples/documentation/scheduler_select_helper.md) |
