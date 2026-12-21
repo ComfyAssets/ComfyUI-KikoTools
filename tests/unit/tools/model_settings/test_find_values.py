@@ -1,0 +1,93 @@
+"""Found and not found told apart, and what may count as a found value."""
+
+import pytest
+
+from kikotools.tools.model_settings.logic import (
+    FoundValue,
+    find_values,
+    locate_sidecar,
+    number_in,
+    usable,
+)
+
+SAMPLERS = ["euler", "er_sde"]
+SCHEDULERS = ["simple", "karras"]
+
+
+def find(*sources, substitutions=None):
+    return find_values(list(sources), SAMPLERS, SCHEDULERS, substitutions or {})
+
+
+class TestFindValues:
+    def test_the_first_source_that_names_a_field_wins(self):
+        found = find(("a", {"steps": 8}), ("b", {"steps": 9, "cfg": 0.0}))
+        assert found["steps"] == FoundValue(8, "a")
+        assert found["cfg"] == FoundValue(0.0, "b")
+
+    def test_a_field_nobody_names_is_not_found(self):
+        assert find(("a", {"steps": None}))["steps"] == FoundValue(None, "")
+
+    def test_a_missing_sampler_is_named_but_has_no_value(self):
+        found = find(("a", {"sampler": "res_2s"}))["sampler"]
+        assert found == FoundValue(None, "a: res_2s is not installed")
+
+    def test_a_missing_scheduler_is_substituted(self):
+        found = find(
+            ("a", {"scheduler": "bong_tangent"}),
+            substitutions={"schedulers": {"bong_tangent": "karras"}},
+        )["scheduler"]
+        assert found.value == "karras"
+        assert "substituted karras" in found.origin
+
+
+class TestUsable:
+    def test_values_a_ksampler_takes_are_kept(self):
+        found = {"steps": 8, "cfg": 1, "sampler": "euler", "scheduler": "simple"}
+        assert usable(found) == found
+        assert isinstance(usable({"cfg": 1})["cfg"], float)
+
+    @pytest.mark.parametrize(
+        "found",
+        [
+            {"steps": 0},
+            {"steps": 10001},
+            {"steps": 8.5},
+            {"steps": True},
+            {"steps": 10**400},
+            {"cfg": float("nan")},
+            {"cfg": float("inf")},
+            {"cfg": -1},
+            {"cfg": 100.5},
+            {"cfg": "much"},
+            {"cfg": [1]},
+            {"sampler": 3},
+            {"sampler": ""},
+            {"scheduler": "x" * 65},
+            {"scheduler": None},
+            {"denoise": 1},
+        ],
+    )
+    def test_everything_else_is_dropped(self, found):
+        assert usable(found) == {}
+
+    def test_a_number_as_text_counts(self):
+        assert number_in("7.5", 0, 100) == 7.5
+
+
+class TestLocateSidecar:
+    def test_next_to_the_model(self, tmp_path):
+        model = tmp_path / "a.safetensors"
+        sidecar = tmp_path / "a.metadata.json"
+        sidecar.write_text('{"n": 1}')
+        found = locate_sidecar([str(model)], None)
+        assert found == ({"n": 1}, str(sidecar), str(model))
+
+    def test_in_the_central_store(self, tmp_path):
+        for folder, path in (("x", "/m/other/a.sft"), ("y", "/m/a.sft")):
+            (tmp_path / folder).mkdir()
+            (tmp_path / folder / "a.metadata.json").write_text(
+                '{"file_path": "%s"}' % path
+            )
+        assert locate_sidecar(["/m/a.sft"], str(tmp_path)).model == "/m/a.sft"
+        # Only the name is the same: its settings are a guess, its hash is not used.
+        assert locate_sidecar(["/m/b/a.sft"], str(tmp_path)).model is None

@@ -11,13 +11,26 @@ from ...base.allowed_folders import allowed_folders, resolve_in
 from ...base.base_node import ComfyAssetsBaseNode
 from ...base.model_folders import names_a_place, registered_folders
 from ..sampler_combo.logic import SAMPLERS, SCHEDULERS
-from .logic import find_sidecar, map_sampler, resolve, sources_from_sidecar
+from .civitai_cache import cache_stamp, cached_civitai
+from .logic import (
+    Sources,
+    find_sidecar,
+    map_sampler,
+    resolve,
+    sources_from_sidecar,
+    usable,
+)
 
 logger = logging.getLogger(__name__)
 
 OVERRIDES_FILE = os.path.join("kikotools", "model_settings.json")
 LM_APP_NAME = "ComfyUI-LoRA-Manager"
 MODEL_KEYS = ("diffusion_models", "checkpoints")
+# How a source of an answer that was looked up online is named.
+CIVITAI_ORIGINS = {
+    "description": "Civitai description",
+    "Civitai images": "Civitai example images",
+}
 MODEL_EXTENSIONS = (".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".sft")
 
 
@@ -113,6 +126,19 @@ def model_override(overrides: dict, model_name: str) -> Dict[str, Any]:
     return {}
 
 
+def substitutions(overrides: dict) -> Dict[str, Dict[str, str]]:
+    """What the override file puts in place of samplers that are not installed."""
+    return {k: overrides.get(k) or {} for k in ("samplers", "schedulers")}
+
+
+def civitai_sources(civitai: Optional[Dict[str, Any]]) -> Sources:
+    """The settings in an answer that was looked up on Civitai."""
+    if civitai is None:
+        return []
+    sources = sources_from_sidecar({"civitai": civitai}, SAMPLERS, SCHEDULERS)
+    return [(CIVITAI_ORIGINS[name], usable(found)) for name, found in sources]
+
+
 def recommended_settings(
     model: str,
     widgets: Dict[str, Any],
@@ -129,19 +155,22 @@ def recommended_settings(
     """
     overrides = load_overrides()
     sources = [("override", model_override(overrides, model))]
-    sidecar = find_sidecar(model_paths(model), lora_manager_sidecar_root())
+    paths = model_paths(model)
+    sidecar = find_sidecar(paths, lora_manager_sidecar_root())
+    cached = cached_civitai(paths)
     header = label or model
-    if sidecar is None:
+    if sidecar is None and cached is None:
         header = f"{header}: no Civitai info found"
-    else:
+    if sidecar is not None:
         sources += sources_from_sidecar(sidecar, SAMPLERS, SCHEDULERS)
+    sources += civitai_sources(cached)
     values, info = resolve(
         sources,
         widgets,
         use_model,
         SAMPLERS,
         SCHEDULERS,
-        {k: overrides.get(k) or {} for k in ("samplers", "schedulers")},
+        substitutions(overrides),
     )
     return values, f"{header}\n{info}"
 
@@ -152,7 +181,8 @@ class ModelRecommendedSettingsNode(ComfyAssetsBaseNode):
 
     Reads the settings from the model's Civitai info that LoRA Manager (or
     Civitai Helper) stored: the most common values on the example images
-    first, then settings written in the description. Nothing is downloaded.
+    first, then settings written in the description, then what Kiko Model Hint
+    looked up. Nothing is downloaded.
     Wire model_name from Checkpoint Folder Iterator's ckpt_name and the
     outputs into KSampler, and every model in a sweep runs with its own
     settings. The widgets are used for anything not found, for fields whose
@@ -207,7 +237,8 @@ class ModelRecommendedSettingsNode(ComfyAssetsBaseNode):
 
     @classmethod
     def IS_CHANGED(cls, **_):
-        return overrides_mtime()
+        # model_name is linked, so any model may arrive: count every cached answer
+        return f"{overrides_mtime()}|{cache_stamp()}"
 
     def get_settings(
         self,

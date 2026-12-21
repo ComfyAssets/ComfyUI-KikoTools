@@ -2,12 +2,19 @@
 
 import html
 import json
+import math
 import os
 import re
 from collections import Counter
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 FIELDS = ("steps", "cfg", "sampler", "scheduler")
+# What a KSampler takes, and the longest sampler or scheduler name that is believed.
+MAX_STEPS = 10000
+MAX_CFG = 100.0
+MAX_NAME = 64
+
+Sources = List[Tuple[str, Dict[str, Any]]]
 
 # Civitai / A1111 sampler names (lowercase, "++" written as "pp") that do not
 # turn into the ComfyUI name by replacing spaces with underscores.
@@ -153,8 +160,73 @@ def from_description(
     return found
 
 
+def number_in(value: Any, low: float, high: float) -> Optional[float]:
+    """A number (or its text) within the limits, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and low <= number <= high else None
+
+
+def usable(found: Dict[str, Any]) -> Dict[str, Any]:
+    """The settings a KSampler can take, from a source that may hold anything."""
+    kept: Dict[str, Any] = {}
+    steps = number_in(found.get("steps"), 1, MAX_STEPS)
+    if steps is not None and steps.is_integer():
+        kept["steps"] = int(steps)
+    cfg = number_in(found.get("cfg"), 0, MAX_CFG)
+    if cfg is not None:
+        kept["cfg"] = cfg
+    for field in ("sampler", "scheduler"):
+        name = found.get(field)
+        if isinstance(name, str) and 0 < len(name) <= MAX_NAME:
+            kept[field] = name
+    return kept
+
+
+class FoundValue(NamedTuple):
+    """A setting and where it is from.
+
+    `value` is None when no source names the field (`origin` is empty) or when the
+    named sampler or scheduler is not installed (`origin` says so).
+    """
+
+    value: Any
+    origin: str
+
+
+def find_values(
+    sources: Sources,
+    samplers: Sequence[str],
+    schedulers: Sequence[str],
+    substitutions: Dict[str, Dict[str, str]],
+) -> Dict[str, FoundValue]:
+    """Each field from the first source that has it.
+
+    A sampler or scheduler that is not installed is replaced by its entry in
+    substitutions["samplers"/"schedulers"] when that one is installed.
+    """
+    installed = {"sampler": set(samplers), "scheduler": set(schedulers)}
+
+    def pick(field: str) -> FoundValue:
+        named = ((s[field], name) for name, s in sources if s.get(field) is not None)
+        value, origin = next(named, (None, ""))
+        if not origin or field not in installed or value in installed[field]:
+            return FoundValue(value, origin)
+        origin += f": {value} is not installed"
+        substitute = substitutions.get(field + "s", {}).get(value)
+        if substitute in installed[field]:
+            return FoundValue(substitute, f"{origin}, substituted {substitute}")
+        return FoundValue(None, origin)
+
+    return {field: pick(field) for field in FIELDS}
+
+
 def resolve(
-    sources: List[Tuple[str, Dict[str, Any]]],
+    sources: Sources,
     widgets: Dict[str, Any],
     use_model: Dict[str, bool],
     samplers: Sequence[str],
@@ -163,28 +235,18 @@ def resolve(
 ) -> Tuple[Dict[str, Any], str]:
     """Pick each field from the first source that has it, else the widget.
 
-    A sampler or scheduler that is not installed is replaced by its entry in
-    substitutions["samplers"/"schedulers"] when that one is installed, and by
-    the widget value otherwise.
+    A widget's sampler or scheduler may be missing too, and is then substituted
+    in the same way.
     """
-    installed = {"sampler": set(samplers), "scheduler": set(schedulers)}
+    lists = (samplers, schedulers, substitutions)
+    from_model = find_values(sources, *lists)
+    from_widgets = find_values([("widget", widgets)], *lists)
     values, lines = {}, []
     for field in FIELDS:
-        value, origin = widgets[field], "widget"
-        if use_model.get(field, True):
-            for name, found in sources:
-                if found.get(field) is not None:
-                    value, origin = found[field], name
-                    break
-        if field in installed and value not in installed[field]:
-            missing = value
-            sub = substitutions.get(field + "s", {}).get(missing)
-            if sub in installed[field]:
-                value = sub
-                origin += f": {missing} is not installed, substituted {sub}"
-            else:
-                value = widgets[field]
-                origin += f": {missing} is not installed, using the widget"
+        used = from_model[field] if use_model.get(field, True) else FoundValue(None, "")
+        value, origin = used if used.origin else from_widgets[field]
+        if value is None:
+            value, origin = widgets[field], f"{origin}, using the widget"
         values[field] = value
         lines.append(f"{field} {value} ({origin})")
     return values, "\n".join(lines)
@@ -199,39 +261,63 @@ def _load_json(path: str) -> Optional[dict]:
         return None
 
 
-def find_sidecar(model_paths: List[str], central_root: Optional[str]) -> Optional[dict]:
-    """Civitai info for a model: a sidecar next to it, else LoRA Manager's central store.
+class Sidecar(NamedTuple):
+    """A model's info file, in LoRA Manager's .metadata.json layout."""
 
-    Returns LoRA Manager's .metadata.json layout; a Civitai Helper
-    .civitai.info is wrapped as {"civitai": ...}.
-    """
+    data: Dict[str, Any]
+    path: str
+    # The model file it is about, or None when only the file name is the same.
+    model: Optional[str]
+
+
+def _adjacent_sidecar(path: str) -> Optional[Sidecar]:
+    base = os.path.splitext(path)[0]
+    data = _load_json(base + ".metadata.json")
+    if data is not None:
+        return Sidecar(data, base + ".metadata.json", path)
+    data = _load_json(base + ".civitai.info")
+    if data is not None:
+        return Sidecar({"civitai": data}, base + ".civitai.info", path)
+    return None
+
+
+def locate_sidecar(
+    model_paths: List[str], central_root: Optional[str]
+) -> Optional[Sidecar]:
+    """A sidecar next to the model, else one in LoRA Manager's central store."""
     for path in model_paths:
-        base = os.path.splitext(path)[0]
-        data = _load_json(base + ".metadata.json")
-        if data is not None:
-            return data
-        data = _load_json(base + ".civitai.info")
-        if data is not None:
-            return {"civitai": data}
+        sidecar = _adjacent_sidecar(path)
+        if sidecar is not None:
+            return sidecar
 
     if not central_root or not os.path.isdir(central_root):
         return None
     wanted = {
         os.path.splitext(os.path.basename(p))[0] + ".metadata.json" for p in model_paths
     }
-    real = {os.path.normpath(p) for p in model_paths}
+    real = {os.path.normpath(p): p for p in model_paths}
     fallback = None
     for root, _, files in os.walk(central_root):
-        for name in files:
-            if name not in wanted:
-                continue
-            data = _load_json(os.path.join(root, name))
+        for name in wanted.intersection(files):
+            path = os.path.join(root, name)
+            data = _load_json(path)
             if data is None:
                 continue
-            if os.path.normpath(str(data.get("file_path", ""))) in real:
-                return data
-            fallback = fallback or data
+            model = real.get(os.path.normpath(str(data.get("file_path", ""))))
+            if model is not None:
+                return Sidecar(data, path, model)
+            fallback = fallback or Sidecar(data, path, None)
     return fallback
+
+
+def find_sidecar(model_paths: List[str], central_root: Optional[str]) -> Optional[dict]:
+    """Civitai info for a model: a sidecar next to it, else LoRA Manager's central store.
+
+    Returns LoRA Manager's .metadata.json layout; a Civitai Helper
+    .civitai.info is wrapped as {"civitai": ...}.
+    """
+    sidecar = locate_sidecar(model_paths, central_root)
+    return sidecar.data if sidecar else None
 
 
 RECOMMENDED = re.compile(r"recommend|\bsettings?\b")
@@ -239,7 +325,7 @@ RECOMMENDED = re.compile(r"recommend|\bsettings?\b")
 
 def sources_from_sidecar(
     sidecar: dict, samplers: Sequence[str], schedulers: Sequence[str]
-) -> List[Tuple[str, Dict[str, Any]]]:
+) -> Sources:
     civitai = sidecar.get("civitai") or {}
     description = " ".join(
         str(t)
