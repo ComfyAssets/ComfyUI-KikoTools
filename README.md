@@ -19,6 +19,17 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.14.0: Model Hint and folder samplers
+
+[Kiko Model Hint](#-kiko-model-hint) suggests steps, CFG, sampler and scheduler
+for the models in your open workflow, and writes them into the KSamplers when
+you click Apply. It needs no wires.
+
+Kiko LoRA Folder Sampler and Kiko Model Folder Sampler render every LoRA or
+every model in a folder in one run, ready for a scored compare sheet. Kiko
+Likeness Score can write each image's label on its tile. See the
+[release notes](CHANGELOG.md).
+
 ## 1.13.0: Allowed folders
 
 **If you load pictures or prompts from your own folders, allow them once after
@@ -436,7 +447,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
 - **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
 - **`labels`** (optional): one label per image, each on its own line, used in the report
-- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 1% of its shorter side
+- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 2% of its shorter side
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
 - **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
 - **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count

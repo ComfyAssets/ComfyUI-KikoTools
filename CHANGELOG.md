@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 ### Kiko Model Hint
 
@@ -58,8 +58,11 @@
   each image gets its label on a dark band between the image and its score strip, so a compare sheet needs no
   label nodes. Without `labels` the band says "image 0", "image 1", and so on. The
   band is as tall as the score strip, a long label is made smaller and then cut,
-  and the gold outline goes around the band too. With it off the output is as
-  before.
+  and the gold outline goes around the band too. With it off there is no band.
+- The gold outline around the best image is twice as wide, about 2% of the
+  image's shorter side, so it stands out on a scaled-down sheet. The score strip
+  is a little taller to make room, 7.5% of the shorter side instead of 6%, so
+  annotated images are slightly taller than before.
 
 ### Fixed
 
