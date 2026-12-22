@@ -89,6 +89,10 @@ test('an entry that went out of date since the last refresh is not applied or lo
     const panel = page.locator('.ca-model-hint');
     await panel.getByRole('button', { name: 'Get settings' }).click();
     await expect(panel.getByRole('row', { name: /Steps 8/ })).toBeVisible();
+    // The refresh once a second leaves a panel alone that has nothing new to show.
+    await page.evaluate(() => { document.querySelector('.ca-hint-entry').dataset.kept = 'true'; });
+    await page.waitForTimeout(1200);
+    await expect(panel.locator('.ca-hint-entry')).toHaveAttribute('data-kept', 'true');
     for (const name of ['Apply', 'Check Civitai again']) {
         await page.evaluate(name => {
             const [widget] = kikoHost.nodes.get('loader').widgets;
