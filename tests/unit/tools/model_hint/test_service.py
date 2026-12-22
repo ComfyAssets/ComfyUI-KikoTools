@@ -11,7 +11,8 @@ from kikotools.tools.model_hint.civitai_client import CivitaiError
 from kikotools.tools.model_hint.hashing import Progress
 from kikotools.tools.model_hint.service import ModelNotFoundError, look_up
 from kikotools.tools.model_settings import node as settings_node
-from kikotools.tools.model_settings.model_hashes import recorded_hash
+from kikotools.tools.model_settings.civitai_cache import write_answer
+from kikotools.tools.model_settings.model_hashes import record_hash, recorded_hash
 
 NAME = "Krea2/a.safetensors"
 WEIGHTS = b"weights"
@@ -161,6 +162,35 @@ class TestOrder:
         write_sidecar(model, civitai={"images": [{"meta": {"steps": [1]}}, 3]})
         assert values(ask())["steps"] == 8
         write_sidecar(model, civitai=["x"])
+        assert values(ask())["steps"] == 8
+
+
+class TestOneNameInTwoFolders:
+    @pytest.fixture
+    def second(self, comfy, model, monkeypatch):
+        """A checkpoint of the same relative name; the first file is `model`."""
+        path = comfy.models / "checkpoints" / "Krea2" / "a.safetensors"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"other weights")
+        paths = [str(model), str(path)]
+        monkeypatch.setattr(service, "model_paths", lambda name: paths)
+        monkeypatch.setattr(settings_node, "model_paths", lambda name: paths)
+        monkeypatch.setattr(settings_node, "lora_manager_sidecar_root", lambda: None)
+        return path
+
+    def test_the_sidecar_of_the_second_file_is_not_used(self, second, civitai):
+        write_sidecar(second, modelDescription="Steps: 30")
+        assert values(ask())["steps"] == 8
+        assert civitai.asked == [SHA]
+
+    def test_the_saved_answer_of_the_second_file_is_not_used(self, second, civitai):
+        record_hash(str(second), os.stat(second), SIDECAR_SHA, True)
+        write_answer(SIDECAR_SHA, {"description": "Steps: 30"})
+        widgets = {"steps": 1, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}
+        found, _ = settings_node.recommended_settings(
+            NAME, widgets, dict.fromkeys(widgets, True)
+        )
+        assert found["steps"] == 1
         assert values(ask())["steps"] == 8
 
 

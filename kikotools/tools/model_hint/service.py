@@ -1,7 +1,7 @@
 """The lookup behind Kiko Model Hint: local sources first, then Civitai."""
 
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 from ..model_settings.civitai_cache import (
     cached_civitai,
@@ -50,14 +50,14 @@ class ModelNotFoundError(ValueError):
         super().__init__("This model is not in a model folder of this ComfyUI.")
 
 
-def _files(model: str) -> List[str]:
-    """The files a name stands for; only model files, so nothing else is hashed."""
+def _file(model: str) -> str:
+    """The file a name stands for; only a model file, so nothing else is hashed."""
     if not model.lower().endswith(MODEL_EXTENSIONS) or "\0" in model:
         raise ModelNotFoundError()
     paths = model_paths(model)
     if not paths:
         raise ModelNotFoundError()
-    return paths
+    return paths[0]
 
 
 def _sidecar_sources(sidecar: Optional[Sidecar]) -> Sources:
@@ -115,16 +115,16 @@ def look_up(model: str, recheck: bool = False) -> Dict[str, Any]:
         ModelNotFoundError: If the name is no model that may be read.
         HashFailedError: If the file could not be hashed.
     """
-    paths = _files(model)
+    path = _file(model)
     overrides = load_overrides()
     own: Sources = [("override file", usable(model_override(overrides, model)))]
-    sidecar = locate_sidecar(paths, lora_manager_sidecar_root())
+    sidecar = locate_sidecar([path], lora_manager_sidecar_root())
     local = _sidecar_sources(sidecar)
-    known = own + local + civitai_sources(cached_civitai(paths))
+    known = own + local + civitai_sources(cached_civitai([path]))
     if not recheck and _names_any(known):
         return _done(known, overrides)
 
-    sha256 = _known_hash(paths[0], sidecar, recheck)
+    sha256 = _known_hash(path, sidecar, recheck)
     if isinstance(sha256, Progress):
         return {"status": "hashing", **sha256._asdict()}
     if sha256 == EMPTY_FILE:

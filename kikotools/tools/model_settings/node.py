@@ -159,7 +159,7 @@ def recommended_settings(
     sources = [("override", model_override(overrides, model))]
     paths = model_paths(model)
     sidecar = find_sidecar(paths, lora_manager_sidecar_root())
-    cached = cached_civitai(paths)
+    cached = cached_civitai(paths[:1])  # the file Kiko Model Hint looks up
     header = label or model
     if sidecar is None and cached is None:
         header = f"{header}: no Civitai info found"
