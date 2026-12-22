@@ -119,6 +119,11 @@ def _identifier(fragment: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def _named_sampler(text: str) -> List[str]:
+    """The ComfyUI-style name after "sampler:", installed or not."""
+    return re.findall(r"\bsampler\s*[:=]\s*([a-z0-9]+_[a-z0-9_]+)", text)[:1]
+
+
 def from_description(
     text: str,
     samplers: Sequence[str],
@@ -157,11 +162,8 @@ def _from_plain_text(
         found["cfg"] = float(m.group(1))
 
     scheduler_names = {s.replace("_", " "): s for s in schedulers}
-    phrases = {s.replace("_", " ") for s in samplers} | set(SAMPLER_ALIASES)
-    if keep_missing_sampler:
-        named_sampler = re.search(r"\bsampler\s*[:=]\s*([a-z0-9]+_[a-z0-9_]+)", text)
-        if named_sampler:
-            phrases.add(named_sampler.group(1).replace("_", " "))
+    names = [*samplers, *(_named_sampler(text) if keep_missing_sampler else [])]
+    phrases = {name.replace("_", " ") for name in names} | set(SAMPLER_ALIASES)
     hit = _find_phrase(text, phrases)
     if hit:
         found["sampler"], named = map_sampler(hit[2])
