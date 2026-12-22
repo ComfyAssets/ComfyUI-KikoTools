@@ -99,6 +99,27 @@ test('a merge of two models reaches the KSampler from both, a pass-through node 
     assert.deepEqual(sources(scanWorkflow(graph)), ['UNETLoader #1', 'UNETLoader #2']);
 });
 
+test('a model passes several nodes of any type in a row, and nothing else is taken for one', () => {
+    const graph = new FakeGraph();
+    const start = loader(graph, 'a.safetensors');
+    const pass = () => node(graph, 'KikoPurgeVRAM', { inputs: [['anything', '*'], ['size', 'INT'], ['trigger', '*']], outputs: ['*'] });
+    const [first, second, third, other] = [pass(), pass(), pass(), pass()];
+    const text = node(graph, 'PrimitiveString', { outputs: ['STRING'], widgets: { value: 'x' } });
+    const sampler = addSampler(graph);
+    link(graph, start, 0, first, 0);
+    link(graph, first, 0, second, 0);
+    link(graph, second, 0, third, 0);
+    link(graph, third, 0, sampler, 0);
+    assert.deepEqual(sources(scanWorkflow(graph)), ['UNETLoader #1']);
+    link(graph, text, 0, other, 0);
+    link(graph, other, 0, second, 2); // carries a text
+    link(graph, loader(graph, 'b.safetensors'), 0, pass(), 0);
+    link(graph, graph.nodes.at(-1), 0, second, 1); // a wildcard into a typed input
+    assert.deepEqual(sources(scanWorkflow(graph)), ['UNETLoader #1']);
+    link(graph, second, 0, first, 0); // a loop, without the loader
+    assert.deepEqual(sources(scanWorkflow(graph)), []);
+});
+
 test('a loop of links ends', () => {
     const graph = new FakeGraph();
     const a = node(graph, 'Patch', { inputs: [['model', 'MODEL']], outputs: ['MODEL'] });

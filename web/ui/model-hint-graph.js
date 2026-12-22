@@ -104,8 +104,10 @@ function modelOrigin(path, node, index) {
     if (input.link == null) return null;
     const origin = originOfInput(path, node, index);
     if (!origin || origin.input) return null;
-    const carries = typesOf(input.type).includes(MODEL) || origin.node.outputs?.[origin.slot]?.type === MODEL;
-    return carries ? origin : null;
+    const type = origin.node.outputs?.[origin.slot]?.type;
+    if (typesOf(input.type).includes(MODEL) || type === MODEL) return origin;
+    // From one node of any type to the next: a model only if a loader is found behind it.
+    return type === ANY && input.type === ANY ? { ...origin, isGuess: true } : null;
 }
 
 // Every node that the MODEL of an origin starts from. More than one after a merge or a switch.
@@ -118,7 +120,7 @@ function modelSources(origin, seen = new Set()) {
     const inputs = node.inputs ?? [];
     const origins = inputs.map((_, index) => modelOrigin(path, node, index)).filter(Boolean);
     if (!origins.length && !inputs.some(input => typesOf(input.type).includes(MODEL))) {
-        return [{ key, label: labelOf(node), known: false }];
+        return origin.isGuess ? [] : [{ key, label: labelOf(node), known: false }];
     }
     return origins.flatMap(item => modelSources(item, seen));
 }
