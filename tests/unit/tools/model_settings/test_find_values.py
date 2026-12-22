@@ -2,6 +2,7 @@
 
 import pytest
 
+from kikotools.tools.model_settings import logic
 from kikotools.tools.model_settings.logic import (
     FoundValue,
     find_values,
@@ -120,3 +121,28 @@ class TestMissingSampler:
         }
         sources = sources_from_sidecar(sidecar, SAMPLERS, SCHEDULERS)
         assert find(*sources)["sampler"].value == "euler"
+
+
+class TestDescriptionText:
+    def test_escaped_text_is_decoded_once(self, monkeypatch):
+        seen = []
+        real = logic.html.unescape
+        monkeypatch.setattr(
+            logic.html, "unescape", lambda text: seen.append(text) or real(text)
+        )
+        text = "<p>Recommended:&nbsp;8 steps &middot; CFG&nbsp;1 &middot; ER SDE</p>"
+        sources = sources_from_sidecar({"modelDescription": text}, SAMPLERS, SCHEDULERS)
+        assert sources[0] == (
+            "description",
+            {"steps": 8, "cfg": 1.0, "sampler": "er_sde"},
+        )
+        assert len(seen) == 1
+
+    @pytest.mark.parametrize("bracket", ["<", "&lt;"])
+    def test_a_long_run_of_open_brackets_is_quick(self, bracket):
+        # Quadratic matching would take minutes here, not milliseconds.
+        text = bracket * 300_000 + " Steps: 8"
+        [_, (_, found)] = sources_from_sidecar(
+            {"modelDescription": text}, SAMPLERS, SCHEDULERS
+        )
+        assert found == {"steps": 8}

@@ -5,12 +5,11 @@ Kiko Model Hint writes them. The nodes that run in a workflow only read them.
 
 import hashlib
 import json
-import re
 import time
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
 from ...base.json_file import read_json, user_file, write_json
-from .logic import MAX_CFG, MAX_NAME, MAX_STEPS, number_in
+from .logic import MAX_CFG, MAX_NAME, MAX_STEPS, TAG, number_in
 from .model_hashes import is_sha256, recorded_hash, recorded_paths
 
 FOLDER = "civitai_cache"
@@ -18,8 +17,6 @@ VERSION = 1
 NOT_FOUND_SECONDS = 24 * 3600
 MAX_TEXT = 200_000
 MAX_IMAGES = 200
-# Without "<" in the class this takes linear time on a text full of "<".
-_TAG = re.compile(r"<[^<>]*>")
 
 
 class Answer(NamedTuple):
@@ -31,7 +28,7 @@ class Answer(NamedTuple):
 def _text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
-    return " ".join(_TAG.sub(" ", value[:MAX_TEXT]).replace("<", " ").split())
+    return " ".join(TAG.sub(" ", value[:MAX_TEXT]).replace("<", " ").split())
 
 
 def _meta(image: Any) -> Dict[str, Any]:

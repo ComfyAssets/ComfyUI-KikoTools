@@ -93,8 +93,12 @@ def from_images(images: List[dict]) -> Dict[str, Any]:
     return {k: v for k, v in found.items() if v is not None}
 
 
+# Without "<" in the class this takes linear time on a text full of "<".
+TAG = re.compile(r"<[^<>]*>")
+
+
 def _plain_text(text: str) -> str:
-    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    text = html.unescape(TAG.sub(" ", text or ""))
     return " ".join(text.lower().replace("++", "pp").split())
 
 
@@ -130,7 +134,17 @@ def from_description(
     substitute it. With `keep_missing_sampler` the same goes for a sampler
     ("sampler: res_2s").
     """
-    text = _plain_text(text)
+    return _from_plain_text(
+        _plain_text(text), samplers, schedulers, keep_missing_sampler
+    )
+
+
+def _from_plain_text(
+    text: str,
+    samplers: Sequence[str],
+    schedulers: Sequence[str],
+    keep_missing_sampler: bool,
+) -> Dict[str, Any]:
     found: Dict[str, Any] = {}
     # "Steps: 25" beats "25 steps"; "cfg 2.5 steps: 25" is not "5 steps"
     m = re.search(r"steps?\s*[:=]\s*(\d{1,3})\b", text) or re.search(
@@ -357,7 +371,7 @@ def sources_from_sidecar(
     if recommended:
         passage = text[recommended.start() :]
         return [
-            ("description", from_description(passage, *lists)),
+            ("description", _from_plain_text(passage, *lists)),
             images,
         ]
-    return [images, ("description", from_description(text, *lists))]
+    return [images, ("description", _from_plain_text(text, *lists))]
