@@ -30,6 +30,7 @@ from .tools.local_image_loader import LocalImageLoaderNode
 from .tools.project_file_path import ProjectFilePathNode
 from .tools.model_compare_sheet import ModelCompareSheetNode
 from .tools.model_downloader import ModelDownloaderNode
+from .tools.model_hint import KikoModelHintNode
 from .tools.model_resolution_picker import ModelResolutionPickerNode
 from .tools.prompt_enhancer import PromptEnhancerNode
 from .tools.resolution_calculator import ResolutionCalculatorNode
@@ -89,6 +90,7 @@ NODE_CLASS_MAPPINGS = {
     "KikoModelFolderSampler": KikoModelFolderSamplerNode,
     "CheckpointFolderIterator": CheckpointFolderIteratorNode,
     "KikoModelSettings": ModelRecommendedSettingsNode,
+    "KikoModelHint": KikoModelHintNode,
     "ModelCompareSheet": ModelCompareSheetNode,
     "WidthHeightToVec2": WidthHeightToVec2Node,
     "KikoWorkflowTimer": KikoWorkflowTimerNode,
@@ -136,6 +138,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KikoModelFolderSampler": "Kiko Model Folder Sampler",
     "CheckpointFolderIterator": "Checkpoint Folder Iterator",
     "KikoModelSettings": "Model Recommended Settings",
+    "KikoModelHint": "Kiko Model Hint",
     "ModelCompareSheet": "Model Compare Sheet",
     "WidthHeightToVec2": "Width Height to VEC2",
     "KikoWorkflowTimer": "Workflow Timer",
