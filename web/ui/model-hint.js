@@ -19,8 +19,10 @@ export function groupByModel(scan) {
     return [...loaders].map(([model, keys]) => ({ model, loaders: keys }));
 }
 
+// Whether exactly the loaders that were looked up still load this model.
 export function isCurrent(entry, scan) {
-    return entry.loaders.every(key => scan.loaders.some(loader => loader.key === key && loader.model === entry.model));
+    const keys = scan.loaders.filter(loader => loader.model === entry.model).map(loader => loader.key);
+    return keys.length === entry.loaders.length && keys.every(key => entry.loaders.includes(key));
 }
 
 const samplersOf = (keys, scan) => scan.samplers.filter(sampler => sampler.sources.some(source => keys.includes(source.key)));

@@ -51,11 +51,12 @@ test('an entry shows each value, its origin and what the KSampler has now', () =
     assert.deepEqual([entry.canApply, entry.canRecheck, entry.warnings], [true, true, []]);
 });
 
-test('an entry is out of date when its loader changed, was muted or is gone', () => {
+test('an entry is out of date when its loader changed, was muted, is gone or was duplicated', () => {
     for (const change of [
         ({ start }) => { start.widgets[0].value = 'b.safetensors'; },
         ({ start }) => { start.mode = 2; },
         ({ start }, graph) => { graph.nodes = graph.nodes.filter(item => item !== start); },
+        (_, graph) => { link(graph, loader(graph, 'a.safetensors'), 0, addSampler(graph), 0); },
     ]) {
         const { graph, pairs } = workflow('a.safetensors');
         const session = sessionFor(graph);
