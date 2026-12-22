@@ -110,6 +110,15 @@ class TestMissingSampler:
     def test_prose_is_not_a_name(self, text):
         assert "sampler" not in self.read(text, keep_missing_sampler=True)
 
+    @pytest.mark.parametrize("name", ["euler" + "_" * 80_000, "x_" + "y" * 63])
+    def test_an_overlong_name_is_not_taken(self, name):
+        assert self.read(f"sampler: {name}", keep_missing_sampler=True) == {}
+
+    def test_the_longest_name_is_taken(self):
+        name = "x_" + "y" * 62
+        found = self.read(f"sampler: {name}", keep_missing_sampler=True)
+        assert found == {"sampler": name}
+
     def test_an_installed_sampler_named_earlier_stays(self):
         text = "Euler works best. Sampler: res_2s is slower"
         assert self.read(text, keep_missing_sampler=True)["sampler"] == "euler"

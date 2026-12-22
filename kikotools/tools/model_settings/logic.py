@@ -119,9 +119,17 @@ def _identifier(fragment: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+# A ComfyUI-style name after "sampler:", as long as a name may be.
+NAMED_SAMPLER = re.compile(
+    r"\bsampler\s*[:=]\s*(?=[a-z0-9]+_[a-z0-9_])([a-z0-9_]{1,%d})(?![a-z0-9_])"
+    % MAX_NAME
+)
+
+
 def _named_sampler(text: str) -> List[str]:
     """The ComfyUI-style name after "sampler:", installed or not."""
-    return re.findall(r"\bsampler\s*[:=]\s*([a-z0-9]+_[a-z0-9_]+)", text)[:1]
+    m = NAMED_SAMPLER.search(text)
+    return [m.group(1)] if m else []
 
 
 def from_description(
