@@ -55,41 +55,25 @@ async function runLookups(session, entries, recheck) {
     }
 }
 
-function mountHint(node) {
-    const scope = createScope();
-    let session = null;
-
-    // The node has no id and no graph until it was added, so the session is looked up late.
-    function attach() {
-        if (!node.graph || String(node.id) === '-1') return false;
-        const own = sessionOf(node);
-        if (session !== own) {
-            if (session?.render === refresh) session.render = null;
-            session = own;
-        }
-        session.render = refresh;
-        return true;
-    }
-
-    function refresh() {
-        if (scope.signal.aborted || !attach()) return;
-        view.render(describe(session, scanWorkflow(rootGraph())));
-    }
-
-    const actions = {
+// What the buttons do. `attach` gives the node's session, or null before the node is in a workflow.
+function createActions(attach, refresh) {
+    const idleEntry = (session, index) => (session && !session.busy ? session.entries[index] : null);
+    return {
         lookup() {
-            if (!attach() || session.busy) return;
+            const session = attach();
+            if (!session || session.busy) return;
             session.entries = groupByModel(scanWorkflow(rootGraph()));
             session.looked = true;
             runLookups(session, session.entries, false);
         },
         recheck(index) {
-            const entry = attach() && !session.busy && session.entries[index];
+            const session = attach();
+            const entry = idleEntry(session, index);
             if (entry && isCurrent(entry, scanWorkflow(rootGraph()))) runLookups(session, [entry], true);
             else refresh();
         },
         apply(index) {
-            const entry = attach() && !session.busy && session.entries[index];
+            const entry = idleEntry(attach(), index);
             const scan = scanWorkflow(rootGraph());
             if (entry && isCurrent(entry, scan)) {
                 const plan = planApply(entry, scan);
@@ -99,7 +83,50 @@ function mountHint(node) {
             refresh();
         },
     };
-    const view = createModelHintView(scope, actions);
+}
+
+// Ties the panel to the node's life in the workflow.
+function followNode(node, scope, { attach, refresh, detach }) {
+    // Nothing tells a node about edits elsewhere in the workflow, so look once a second.
+    const timer = setInterval(refresh, REFRESH_MS);
+    scope.cleanup(() => clearInterval(timer));
+    const { onAdded, onRemoved } = node;
+    node.onAdded = function () {
+        const result = onAdded?.apply(this, arguments);
+        attach(); // at once, so that a lookup that is under way keeps its panel
+        setTimeout(refresh);
+        return result;
+    };
+    node.onRemoved = function () {
+        detach();
+        scope.dispose();
+        return onRemoved?.apply(this, arguments);
+    };
+}
+
+function mountHint(node) {
+    const scope = createScope();
+    let session = null;
+
+    function detach() {
+        if (session?.render === refresh) session.render = null;
+    }
+
+    // The node has no id and no graph until it was added, so the session is looked up late.
+    function attach() {
+        if (!node.graph || String(node.id) === '-1') return null;
+        const own = sessionOf(node);
+        if (session !== own) detach();
+        session = own;
+        session.render = refresh;
+        return session;
+    }
+
+    function refresh() {
+        if (!scope.signal.aborted && attach()) view.render(describe(session, scanWorkflow(rootGraph())));
+    }
+
+    const view = createModelHintView(scope, createActions(attach, refresh));
     node.isVirtualNode = true; // left out of the queued prompt
     node.addDOMWidget('model_hint', 'div', view.element, {
         serialize: false, hideOnZoom: false, getMinHeight: () => MIN_PANEL_HEIGHT,
@@ -107,23 +134,7 @@ function mountHint(node) {
     node.setSize([...NODE_SIZE]);
     mountTheme(view.element, app.ui.settings, scope);
     scope.cleanup(() => view.element.remove());
-    // Nothing tells a node about edits elsewhere in the workflow, so look once a second.
-    const timer = setInterval(refresh, REFRESH_MS);
-    scope.cleanup(() => clearInterval(timer));
-
-    const onAdded = node.onAdded;
-    node.onAdded = function () {
-        const result = onAdded?.apply(this, arguments);
-        attach(); // at once, so that a lookup that is under way keeps its panel
-        setTimeout(refresh);
-        return result;
-    };
-    const onRemoved = node.onRemoved;
-    node.onRemoved = function () {
-        if (session?.render === refresh) session.render = null;
-        scope.dispose();
-        return onRemoved?.apply(this, arguments);
-    };
+    followNode(node, scope, { attach, refresh, detach });
     view.render(describe(newSession(), { loaders: [], samplers: [] }));
 }
 

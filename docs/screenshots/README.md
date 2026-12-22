@@ -17,6 +17,7 @@ Classic and Nodes 2.0, renderer switching, saved workflows and cleanup.
 | Custom Colors | [Dark](custom-colors/dark.png), [Light](custom-colors/light.png) |
 | Follow Execution | [Classic](follow-execution/classic.png), [Nodes 2.0](follow-execution/nodes2.png) |
 | Model Resolution Picker | [Dark](resolution-picker/ModelResolutionPicker-dark.png), [Light](resolution-picker/ModelResolutionPicker-light.png) |
+| Kiko Model Hint | [Dark](model-hint/dark.png) |
 | Kiko Prompt Enhancer | [Dark](prompt-enhancer/dark.png), [Light](prompt-enhancer/light.png) |
 | Model Downloader | [Dark](model-downloader/dark.png), [Light](model-downloader/light.png) |
 | Checkpoint Folder Iterator | [Dark](checkpoint-folder-iterator/dark.png), [Light](checkpoint-folder-iterator/light.png) |

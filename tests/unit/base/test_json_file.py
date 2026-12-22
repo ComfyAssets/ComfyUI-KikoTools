@@ -2,6 +2,7 @@
 
 import os
 import sys
+import types
 
 import pytest
 
@@ -41,4 +42,25 @@ def test_a_failed_write_keeps_the_old_file(tmp_path, monkeypatch, caplog):
 def test_user_file(comfy, monkeypatch):
     assert user_file("x.json") == str(comfy.user / "kikotools" / "x.json")
     monkeypatch.setitem(sys.modules, "folder_paths", None)
+    assert user_file("x.json") is None
+
+
+def test_a_folder_that_cannot_be_made(tmp_path):
+    (tmp_path / "file").write_text("x")
+    assert not write_json(str(tmp_path / "file" / "a.json"), {})
+
+
+def test_a_temporary_file_that_cannot_be_removed(tmp_path, monkeypatch):
+    def refuse(*args):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(json_file.os, "replace", refuse)
+    monkeypatch.setattr(json_file.os, "remove", refuse)
+    assert not write_json(str(tmp_path / "a.json"), {})
+
+
+def test_a_host_without_a_user_folder(monkeypatch):
+    monkeypatch.setitem(sys.modules, "folder_paths", types.ModuleType("folder_paths"))
+    assert user_file("x.json") is None
+    sys.modules["folder_paths"].get_user_directory = lambda: ""
     assert user_file("x.json") is None

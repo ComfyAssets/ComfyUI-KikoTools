@@ -107,6 +107,12 @@
     "functions": 98,
     "statements": 98
   },
+  "model_hint.js": {
+    "lines": 95,
+    "branches": 82,
+    "functions": 87,
+    "statements": 95
+  },
   "model_resolution_picker.js": {
     "lines": 99,
     "branches": 80,
@@ -179,6 +185,18 @@
     "functions": 100,
     "statements": 100
   },
+  "ui/model-hint-graph.js": {
+    "lines": 98,
+    "branches": 92,
+    "functions": 98,
+    "statements": 98
+  },
+  "ui/model-hint.js": {
+    "lines": 98,
+    "branches": 96,
+    "functions": 98,
+    "statements": 98
+  },
   "ui/prompt-enhancer.js": {
     "lines": 98,
     "branches": 98,
@@ -214,6 +232,12 @@
     "branches": 98,
     "functions": 98,
     "statements": 98
+  },
+  "views/model-hint.js": {
+    "lines": 96,
+    "branches": 98,
+    "functions": 98,
+    "statements": 96
   },
   "views/node-dimensions.js": {
     "lines": 98,

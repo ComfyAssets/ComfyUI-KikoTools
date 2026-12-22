@@ -159,6 +159,11 @@ class TestHashes:
         record(model, sha="no hash")
         assert recorded_hash(str(model)) is None
 
+    def test_a_model_that_was_deleted(self, model):
+        record(model)
+        model.unlink()
+        assert recorded_hash(str(model)) is None
+
     def test_a_missing_file_or_store(self, comfy, tmp_path, model, monkeypatch):
         assert recorded_hash(str(tmp_path / "gone")) is None
         monkeypatch.setattr(model_hashes, "user_file", lambda *names: None)

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Kiko Model Hint
+
+- New node: shows the suggested steps, CFG, sampler and scheduler of each model
+  in the open workflow, and writes them into its KSamplers when you click
+  Apply, as one undo step. It works in any workflow, needs no wires and is left
+  out of the queued prompt.
+- The settings come from `model_settings.json`, then the info LoRA Manager or
+  Civitai Helper stored, then Civitai. Civitai is asked only after a click, and
+  gets the model file's SHA-256 hash and nothing else about it.
+- A value that nobody names is shown as not found and is not written.
+- Model Recommended Settings and Kiko Model Folder Sampler also use the answers
+  Kiko Model Hint has fetched, after the stored info. They still never go
+  online, and they run again when such an answer is new.
+
 ### Kiko Model Folder Sampler
 
 - New node: renders every diffusion model in a folder with up to four prompts
