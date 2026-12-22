@@ -183,6 +183,28 @@ class TestOneNameInTwoFolders:
         assert values(ask())["steps"] == 8
         assert civitai.asked == [SHA]
 
+    @pytest.mark.parametrize("names_second,steps", [(True, 8), (False, 30)])
+    def test_a_central_sidecar(
+        self, model, second, civitai, tmp_path, monkeypatch, names_second, steps
+    ):
+        """Not used when it names the second file; one that names a file that is
+        gone may be about a model that was moved."""
+        central = tmp_path / "central"
+        central.mkdir()
+        file_path = str(second if names_second else tmp_path / "gone.safetensors")
+        data = {"file_path": file_path, "modelDescription": "Steps: 30"}
+        (central / "a.metadata.json").write_text(json.dumps(data))
+        for module in (service, settings_node):
+            monkeypatch.setattr(
+                module, "lora_manager_sidecar_root", lambda: str(central)
+            )
+        assert values(ask())["steps"] == steps
+        widgets = {"steps": 1, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}
+        found, _ = settings_node.recommended_settings(
+            NAME, widgets, dict.fromkeys(widgets, True)
+        )
+        assert found["steps"] == 30  # the other nodes keep their search
+
     def test_the_saved_answer_of_the_second_file_is_not_used(self, second, civitai):
         record_hash(str(second), os.stat(second), SIDECAR_SHA, True)
         write_answer(SIDECAR_SHA, {"description": "Steps: 30"})

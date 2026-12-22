@@ -1,7 +1,7 @@
 """The lookup behind Kiko Model Hint: local sources first, then Civitai."""
 
 import os
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from ..model_settings.civitai_cache import (
     cached_civitai,
@@ -50,14 +50,30 @@ class ModelNotFoundError(ValueError):
         super().__init__("This model is not in a model folder of this ComfyUI.")
 
 
-def _file(model: str) -> str:
-    """The file a name stands for; only a model file, so nothing else is hashed."""
+def _files(model: str) -> List[str]:
+    """The files a name stands for; only model files, so nothing else is hashed."""
     if not model.lower().endswith(MODEL_EXTENSIONS) or "\0" in model:
         raise ModelNotFoundError()
     paths = model_paths(model)
     if not paths:
         raise ModelNotFoundError()
-    return paths[0]
+    return paths
+
+
+def _is_about(sidecar: Sidecar, path: str) -> bool:
+    """Whether the sidecar names this file, by any spelling of its path."""
+    try:
+        return os.path.samefile(str(sidecar.data.get("file_path")), path)
+    except (OSError, ValueError):  # it names a file that is gone, or none
+        return False
+
+
+def _find_sidecar(path: str, others: List[str]) -> Optional[Sidecar]:
+    """The file's sidecar, but not one that names another file of the same name."""
+    sidecar = locate_sidecar([path], lora_manager_sidecar_root())
+    if sidecar is None or sidecar.model or _is_about(sidecar, path):
+        return sidecar
+    return None if any(_is_about(sidecar, other) for other in others) else sidecar
 
 
 def _sidecar_sources(sidecar: Optional[Sidecar]) -> Sources:
@@ -115,10 +131,10 @@ def look_up(model: str, recheck: bool = False) -> Dict[str, Any]:
         ModelNotFoundError: If the name is no model that may be read.
         HashFailedError: If the file could not be hashed.
     """
-    path = _file(model)
+    path, *others = _files(model)
     overrides = load_overrides()
     own: Sources = [("override file", usable(model_override(overrides, model)))]
-    sidecar = locate_sidecar([path], lora_manager_sidecar_root())
+    sidecar = _find_sidecar(path, others)
     local = _sidecar_sources(sidecar)
     known = own + local + civitai_sources(cached_civitai([path]))
     if not recheck and _names_any(known):
