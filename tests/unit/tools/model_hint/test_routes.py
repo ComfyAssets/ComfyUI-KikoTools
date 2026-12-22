@@ -84,7 +84,7 @@ def test_failures_do_not_name_folders(monkeypatch, caplog):
     error = HashFailedError("The model file changed while it was read.")
     status, answer = post({"model": "a.sft"})
     assert (status, answer) == (409, {"error": str(error)})
-    error = PermissionError(13, "denied", "/home/someone/models/a.sft")
+    error = PermissionError(13, "denied", "/srv/someone/models/a.sft")
     status, answer = post({"model": "a.sft"})
     assert status == 500 and "someone" not in answer["error"]
     assert "someone" in caplog.text
