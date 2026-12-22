@@ -116,7 +116,10 @@ def _identifier(fragment: str) -> Optional[str]:
 
 
 def from_description(
-    text: str, samplers: Sequence[str], schedulers: Sequence[str]
+    text: str,
+    samplers: Sequence[str],
+    schedulers: Sequence[str],
+    keep_missing_sampler: bool = False,
 ) -> Dict[str, Any]:
     """Settings written in a model description ("8 steps · CFG 1 · ER SDE · Beta").
 
@@ -124,7 +127,8 @@ def from_description(
     "scheduler", so prose words such as "simple" or "normal" are not taken.
     One that is not installed is kept when written as a ComfyUI name
     ("er_sde/bong_tangent", "scheduler: bong_tangent"), so resolve() can
-    substitute it.
+    substitute it. With `keep_missing_sampler` the same goes for a sampler
+    ("sampler: res_2s").
     """
     text = _plain_text(text)
     found: Dict[str, Any] = {}
@@ -140,6 +144,10 @@ def from_description(
 
     scheduler_names = {s.replace("_", " "): s for s in schedulers}
     phrases = {s.replace("_", " ") for s in samplers} | set(SAMPLER_ALIASES)
+    if keep_missing_sampler:
+        named_sampler = re.search(r"\bsampler\s*[:=]\s*([a-z0-9]+_[a-z0-9_]+)", text)
+        if named_sampler:
+            phrases.add(named_sampler.group(1).replace("_", " "))
     hit = _find_phrase(text, phrases)
     if hit:
         found["sampler"], named = map_sampler(hit[2])
@@ -324,8 +332,12 @@ RECOMMENDED = re.compile(r"recommend|\bsettings?\b")
 
 
 def sources_from_sidecar(
-    sidecar: dict, samplers: Sequence[str], schedulers: Sequence[str]
+    sidecar: dict,
+    samplers: Sequence[str],
+    schedulers: Sequence[str],
+    keep_missing_sampler: bool = False,
 ) -> Sources:
+    lists = (samplers, schedulers, keep_missing_sampler)
     civitai = sidecar.get("civitai") or {}
     description = " ".join(
         str(t)
@@ -345,7 +357,7 @@ def sources_from_sidecar(
     if recommended:
         passage = text[recommended.start() :]
         return [
-            ("description", from_description(passage, samplers, schedulers)),
+            ("description", from_description(passage, *lists)),
             images,
         ]
-    return [images, ("description", from_description(text, samplers, schedulers))]
+    return [images, ("description", from_description(text, *lists))]

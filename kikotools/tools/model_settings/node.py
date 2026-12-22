@@ -135,7 +135,9 @@ def civitai_sources(civitai: Optional[Dict[str, Any]]) -> Sources:
     """The settings in an answer that was looked up on Civitai."""
     if civitai is None:
         return []
-    sources = sources_from_sidecar({"civitai": civitai}, SAMPLERS, SCHEDULERS)
+    sources = sources_from_sidecar(
+        {"civitai": civitai}, SAMPLERS, SCHEDULERS, keep_missing_sampler=True
+    )
     return [(CIVITAI_ORIGINS[name], usable(found)) for name, found in sources]
 
 

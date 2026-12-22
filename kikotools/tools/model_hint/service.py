@@ -70,7 +70,7 @@ def _sidecar_sources(sidecar: Optional[Sidecar]) -> Sources:
             {"description": sidecar.data.get("modelDescription")}
         )["description"],
     }
-    found = sources_from_sidecar(data, SAMPLERS, SCHEDULERS)
+    found = sources_from_sidecar(data, SAMPLERS, SCHEDULERS, keep_missing_sampler=True)
     return [(SIDECAR_ORIGINS[name], usable(values)) for name, values in found]
 
 

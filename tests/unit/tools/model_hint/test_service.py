@@ -135,6 +135,27 @@ class TestOrder:
         }
         assert civitai.asked == []
 
+    def test_a_named_sampler_beats_the_images_even_when_missing(
+        self, comfy, model, civitai
+    ):
+        text = "Recommended sampler: res_2s, scheduler: simple"
+        images = [{"meta": {"sampler": "Euler"}}]
+        write_sidecar(model, modelDescription=text, civitai={"images": images})
+        assert ask()["settings"]["sampler"] == {
+            "value": None,
+            "origin": "sidecar, description: res_2s is not installed",
+        }
+        write_override(comfy, samplers={"res_2s": "heun"})
+        assert values(ask())["sampler"] == "heun"
+
+    def test_a_named_sampler_in_an_online_answer(self, comfy, model, civitai):
+        write_override(comfy, samplers={"res_2s": "heun"})
+        civitai.answer = {
+            "description": "Recommended sampler: res_2s",
+            "images": [{"meta": {"sampler": "Euler"}}],
+        }
+        assert values(ask())["sampler"] == "heun"
+
     def test_junk_in_local_files_is_not_found(self, comfy, model, civitai):
         write_override(comfy, models={"a": {"steps": -3, "cfg": "x"}})
         write_sidecar(model, civitai={"images": [{"meta": {"steps": [1]}}, 3]})

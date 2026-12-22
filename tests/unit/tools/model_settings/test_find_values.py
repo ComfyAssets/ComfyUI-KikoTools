@@ -5,6 +5,8 @@ import pytest
 from kikotools.tools.model_settings.logic import (
     FoundValue,
     find_values,
+    from_description,
+    sources_from_sidecar,
     locate_sidecar,
     number_in,
     usable,
@@ -91,3 +93,30 @@ class TestLocateSidecar:
         assert locate_sidecar(["/m/a.sft"], str(tmp_path)).model == "/m/a.sft"
         # Only the name is the same: its settings are a guess, its hash is not used.
         assert locate_sidecar(["/m/b/a.sft"], str(tmp_path)).model is None
+
+
+class TestMissingSampler:
+    def read(self, text, **kwargs):
+        return from_description(text, SAMPLERS, SCHEDULERS, **kwargs)
+
+    def test_kept_when_written_as_a_name_after_the_word(self):
+        found = self.read("Sampler: res_2s/bong_tangent", keep_missing_sampler=True)
+        assert found == {"sampler": "res_2s", "scheduler": "bong_tangent"}
+
+    @pytest.mark.parametrize(
+        "text", ["sampler: any will do", "the sampler my_thing", "sampler: (see x_y)"]
+    )
+    def test_prose_is_not_a_name(self, text):
+        assert "sampler" not in self.read(text, keep_missing_sampler=True)
+
+    def test_an_installed_sampler_named_earlier_stays(self):
+        text = "Euler works best. Sampler: res_2s is slower"
+        assert self.read(text, keep_missing_sampler=True)["sampler"] == "euler"
+
+    def test_nodes_that_read_a_sidecar_keep_their_results(self):
+        sidecar = {
+            "modelDescription": "Recommended sampler: res_2s",
+            "civitai": {"images": [{"meta": {"sampler": "Euler"}}]},
+        }
+        sources = sources_from_sidecar(sidecar, SAMPLERS, SCHEDULERS)
+        assert find(*sources)["sampler"].value == "euler"
