@@ -9,6 +9,8 @@ import pytest
 
 from kikotools import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 from kikotools.tools.model_settings import node as settings_node
+from kikotools.tools.model_settings.civitai_cache import write_answer
+from kikotools.tools.model_settings.model_hashes import record_hash
 from kikotools.tools.xyz_helpers.model_folder_sampler import KikoModelFolderSamplerNode
 from kikotools.tools.xyz_helpers.model_folder_sampler import node as node_module
 
@@ -353,3 +355,20 @@ class TestIsChanged:
         overrides.parent.mkdir()
         overrides.write_text("{}")
         assert self.stamp() != before
+
+    def test_a_cached_civitai_answer_of_a_listed_model_counts(self, comfy, folder):
+        def looked_up(path, sha):
+            record_hash(str(path), os.stat(path), sha, True)
+            write_answer(sha, {"description": "Steps: 30"})
+
+        before = self.stamp()
+        elsewhere = comfy.base / "other.safetensors"
+        elsewhere.write_bytes(b"other")
+        looked_up(elsewhere, "cd" * 32)
+        assert self.stamp() == before
+        model = next(folder.rglob("*.safetensors"))
+        looked_up(model, "ab" * 32)
+        after = self.stamp()
+        assert after != before
+        assert self.stamp() == after
+        assert self.stamp(use_model_settings=False) != after

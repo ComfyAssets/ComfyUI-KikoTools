@@ -75,7 +75,7 @@ An empty result is an error that says so.
 ## Settings per model
 With `use_model_settings` on, each model gets the steps, CFG, sampler and scheduler that Model Recommended Settings
 would give it: the overrides in `ComfyUI/user/kikotools/model_settings.json` first, then the Civitai info that LoRA
-Manager or Civitai Helper saved next to the model. Whatever is not found, or names a sampler or scheduler that is not
+Manager or Civitai Helper saved next to the model, then what [Kiko Model Hint](model_hint.md) has looked up. Whatever is not found, or names a sampler or scheduler that is not
 installed, comes from the widgets. With it off, every model gets the widget values.
 
 The `settings` report has one block per model, the same text as Model Recommended Settings' `info`.
@@ -106,7 +106,7 @@ For example `Moss_Finetune_B (12 steps, cfg 1, er_sde/bong_tangent)`. The CFG is
 - Each image must be one image of the same size as the others; a video latent, for example, is refused.
 - The node runs again when an input changes, when a model or skipped file in the folder is added, removed or changed,
   when the LoRA file changes (with `lora_name` connected to another node, when any LoRA file changes), or when
-  `model_settings.json` changes. An edit to a sidecar alone is not noticed until something else changes. With `folder`
+  `model_settings.json` or a looked-up answer for one of the models changes. An edit to a sidecar alone is not noticed until something else changes. With `folder`
   connected to another node it runs every time.
 
 ## Example workflows

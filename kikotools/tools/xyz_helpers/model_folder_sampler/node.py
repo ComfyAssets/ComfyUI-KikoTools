@@ -7,6 +7,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from ....base.base_node import ComfyAssetsBaseNode
+from ...model_settings.civitai_cache import cache_stamp
 from ...model_settings.node import overrides_path
 from .inputs import optional_inputs, required_inputs
 from .logic import Listing, Settings, list_models, plan_models, settings_report
@@ -183,8 +184,8 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
     @classmethod
     def IS_CHANGED(cls, folder: Optional[str] = "", **kwargs):
         """
-        Run again when the models in the folder, the LoRA or the override file
-        change, not only the inputs.
+        Run again when the models in the folder, the LoRA, the override file or
+        the cached Civitai answers for these models change, not only the inputs.
 
         ComfyUI passes None for a linked input here. A linked folder, or one
         that cannot be listed, gives NaN, which never equals itself, so the
@@ -204,12 +205,15 @@ class KikoModelFolderSamplerNode(ComfyAssetsBaseNode):
         except Exception:  # noqa: BLE001 - sample() tells the user
             return float("nan")
         files = [*listing.models, *listing.skipped]
+        uses_settings = kwargs.get("use_model_settings") is not False
+        models = [file.path for file in listing.models] if uses_settings else []
         payload = json.dumps(
             {
                 "folder": str(folder),
                 "files": [[file.name, _stamp(file.path)] for file in files],
                 "lora": _lora_stamp(kwargs.get("lora_name")),
                 "overrides": _stamp(overrides_path()),
+                "civitai": cache_stamp(models),
             }
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()

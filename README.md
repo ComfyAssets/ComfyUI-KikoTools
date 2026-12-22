@@ -131,6 +131,7 @@ switching, workflow persistence and cleanup. See the retained
 | [🎲 Seed History](#-seed-history) | Advanced seed tracking with interactive history | 🌱 Seeds |
 | [⚙️ Sampler Combo](#️-sampler-combo) | Unified sampling configuration interface | 🌀 Samplers |
 | [🧭 Model Recommended Settings](#-model-recommended-settings) | Steps, CFG, sampler and scheduler from a model's Civitai info | 🌀 Samplers |
+| [💡 Kiko Model Hint](#-kiko-model-hint) | Looks up the suggested settings of a workflow's models and writes them into the KSampler | 🌀 Samplers |
 | [📦 Empty Latent Batch](#-empty-latent-batch) | Create empty latent batches with preset support | 📦 Latents |
 | [🎯 Model Resolution Picker](#-model-resolution-picker) | Pick a model family and size from ratio chips, with latent and width/height outputs | 🖼️ Resolution |
 | [💾 Kiko Save Image](#-kiko-save-image) | Enhanced image saving with popup viewer | 💾 Images |
@@ -221,7 +222,7 @@ Advanced seed tracking with interactive history management and UI.
 #### 🧭 Model Recommended Settings
 Outputs the steps, CFG, sampler and scheduler a model's author recommends, ready to wire into KSampler.
 
-- Reads the Civitai info LoRA Manager (or Civitai Helper) already stored for the model: a `.metadata.json` / `.civitai.info` next to the file, or LoRA Manager's central sidecar folder. Nothing is downloaded
+- Reads the Civitai info LoRA Manager (or Civitai Helper) already stored for the model: a `.metadata.json` / `.civitai.info` next to the file, or LoRA Manager's central sidecar folder. After that it reads what [Kiko Model Hint](#-kiko-model-hint) has looked up. The node itself never goes online
 - Settings the description calls recommended win, read from that passage on (an older version's settings earlier in the text are ignored); otherwise the most common values on the example images, then anything else the description states ("8 steps · CFG 1 · ER SDE · Beta")
 - Civitai sampler names are translated ("DPM++ 2M Karras" → `dpmpp_2m` + `karras`), and ComfyUI names (`er_sde`, `sgm_uniform`) are read as written
 - The widgets are the fallback, and each `use_model_*` switch keeps that field on its widget (all off = the same settings for every model)
@@ -242,6 +243,19 @@ Overrides go in `ComfyUI/user/kikotools/model_settings.json` (names or globs mat
 ![Model Recommended Settings](docs/screenshots/model-settings/dark.png)
 
 Example workflow (a diffusion-model sweep with Checkpoint Folder Iterator and Model Compare Sheet): [model_recommended_settings_example.json](examples/workflows/model_recommended_settings_example.json)
+
+#### 💡 Kiko Model Hint
+Shows the suggested steps, CFG, sampler and scheduler of each model in the open workflow, and writes them into the KSampler on a click. Add it to any workflow; it has no wires and never runs.
+
+- **Get settings** shows each value, where it came from and what the KSampler has now. A value nobody names says "not found"
+- **Apply** fills every KSampler the model feeds, through LoRA loaders, reroutes, KJNodes Set/Get and subgraphs, as one undo step. What it can't set, it lists for you to set by hand
+- Your overrides in `model_settings.json` come first, then the info LoRA Manager or Civitai Helper stored, then Civitai
+- Civitai is asked only after a click, and only when the local info names none of the values, or with **Check Civitai again**. Only the model file's SHA-256 hash is sent (with your `CIVITAI_API_KEY` if the server has one), never its name or folder
+- The answers are kept in `ComfyUI/user/kikotools`, and Model Recommended Settings and the Kiko Model Folder Sampler use them too
+
+![Kiko Model Hint](docs/screenshots/model-hint/dark.png)
+
+Docs: [model_hint.md](examples/documentation/model_hint.md). Example workflow: [model_hint_example.json](examples/workflows/model_hint_example.json)
 
 #### ⚙️ Sampler Combo
 Unified sampling configuration interface combining sampler, scheduler, steps, and CFG.
@@ -651,7 +665,7 @@ D:\Datasets
 D:\My Pictures\training
 ```
 
-- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Kiko LoRA Folder Sampler, Kiko Model Folder Sampler, Checkpoint Folder Iterator and Model Recommended Settings. The folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
+- The list is used by the Local Image Loader, Batch Prompts, LoRA Folder Batch, Kiko LoRA Folder Sampler, Kiko Model Folder Sampler, Checkpoint Folder Iterator, Model Recommended Settings and Kiko Model Hint. The folder nodes also read every model folder of their own kind that ComfyUI knows, those in `extra_model_paths.yaml` included. A subfolder that is a link to another place is different: list it here and use its full path.
 - Anyone who can open your ComfyUI can see the files these nodes read in a listed folder, so list only what you want to share with them.
 - Not accepted: a whole drive, your home folder itself or a folder above it, network shares (`\\server\share`) and mapped network drives. This also goes for ComfyUI's own `input` and `output` folders: when one is on a network share, the Local Image Loader can't open it and Batch Prompts can't use its full path. Saving there still works. The console names each line that is not used, and why.
 - A link inside an allowed folder works when the place it leads to is allowed too. A listed folder may itself be a link or a mounted disk.
@@ -1233,6 +1247,7 @@ Example workflow available: [xyz_helpers_lora_testing.json](examples/workflows/x
 | **H3 Reference Prompter** | Write one long MiniMax H3 prompt from a draft and reference pictures | ✅ Complete | [Docs](examples/documentation/h3_reference_prompter.md) |
 | **Character Hint (Female / Male)** | Build a character description from dropdowns | ✅ Complete | [Docs](examples/documentation/character_hint.md) |
 | **Model Recommended Settings** | Steps, CFG, sampler and scheduler from a model's Civitai info | ✅ Complete | [Docs](#-model-recommended-settings) |
+| **Kiko Model Hint** | Looks up the suggested settings of a workflow's models and writes them into the KSampler | ✅ Complete | [Docs](examples/documentation/model_hint.md) |
 | **Checkpoint Folder Iterator** | One checkpoint or diffusion model per queued run, from a folder | ✅ Complete | [Docs](#-checkpoint-folder-iterator) |
 | **Model Compare Sheet** | Labeled grid of a model sweep, one tile per run | ✅ Complete | [Docs](#-model-compare-sheet) |
 | **Batch Image Processor** | Process multiple images with consistent settings | 🚧 Planned | Coming Soon |

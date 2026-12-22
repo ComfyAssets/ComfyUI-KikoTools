@@ -1,9 +1,12 @@
 """Tests for the Model Recommended Settings node."""
 
+import os
 from contextlib import ExitStack
 from unittest.mock import patch
 
 from kikotools.tools.model_settings import ModelRecommendedSettingsNode
+from kikotools.tools.model_settings.civitai_cache import write_answer
+from kikotools.tools.model_settings.model_hashes import record_hash
 from kikotools.tools.model_settings.node import model_paths
 from kikotools.tools.sampler_combo.logic import SAMPLERS, SCHEDULERS
 
@@ -121,3 +124,49 @@ class TestModelPaths:
         other.write_text("{}")
         assert model_paths(str(other)) == []
         assert model_paths(str(tmp_path / "missing.safetensors")) == []
+
+
+class TestCachedAnswer:
+    """What Kiko Model Hint looked up is read too, after the sidecar."""
+
+    SHA = "ab" * 32
+
+    def looked_up(self, comfy, answer):
+        model = comfy.models / "checkpoints" / "a.safetensors"
+        model.parent.mkdir(exist_ok=True)
+        model.write_bytes(b"x")
+        record_hash(str(model), os.stat(model), self.SHA, True)
+        write_answer(self.SHA, answer)
+        return str(model)
+
+    def test_fills_what_the_sidecar_does_not_name(self, comfy):
+        model = self.looked_up(comfy, {"description": "Steps: 30, CFG 4"})
+        sidecar = {"civitai": {"description": "Steps: 12"}}
+        with patch(f"{NODE}.lora_manager_sidecar_root", return_value=None):
+            with patch(f"{NODE}.find_sidecar", return_value=sidecar):
+                out = ModelRecommendedSettingsNode().get_settings(
+                    model, 25, 2.5, "euler", "simple"
+                )
+            assert out[:2] == (12, 4.0)
+            assert "cfg 4.0 (Civitai description)" in out[4]
+            out = ModelRecommendedSettingsNode().get_settings(
+                model, 25, 2.5, "euler", "simple"
+            )
+            assert out[:2] == (30, 4.0)
+            assert "no Civitai info" not in out[4]
+
+    def test_values_no_ksampler_takes_are_not_used(self, comfy):
+        model = self.looked_up(comfy, {"description": "Steps: 0, CFG 900"})
+        with patch(f"{NODE}.lora_manager_sidecar_root", return_value=None):
+            out = ModelRecommendedSettingsNode().get_settings(
+                model, 25, 2.5, "euler", "simple"
+            )
+        assert out[:2] == (25, 2.5)
+
+    def test_is_changed_notices_a_new_answer(self, comfy):
+        before = ModelRecommendedSettingsNode.IS_CHANGED(model_name=None)
+        assert ModelRecommendedSettingsNode.IS_CHANGED(model_name=None) == before
+        self.looked_up(comfy, {"description": "Steps: 30"})
+        after = ModelRecommendedSettingsNode.IS_CHANGED(model_name=None)
+        assert after != before
+        assert ModelRecommendedSettingsNode.IS_CHANGED(model_name=None) == after

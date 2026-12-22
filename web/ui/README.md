@@ -134,6 +134,19 @@ after the first render; measuring inside the observer delivery would make WebKit
 report an undelivered-notifications loop error. The panel children must carry no
 vertical margins (the stylesheet zeroes them).
 
+## Kiko Model Hint
+
+`model-hint-graph.js` reads the workflow: it follows each KSampler's model input
+upstream to the loaders and finds the widget that decides each setting.
+`model-hint.js` turns that and the lookups into plain data for the panel, and
+into the list of widgets Apply writes. Neither touches the DOM. The view sets
+all text with `textContent`, because names and origins come from files and from
+Civitai.
+
+`../model_hint.js` keeps the results per workflow and node in memory, because an
+undo and a workflow switch build new node objects. The panel reads the workflow
+again once a second while the node exists, and draws only what changed.
+
 ## Node Dimensions and modal dialogs
 
 The ComfyAssets-only Node Dimensions context menu uses `dialog.js` for a native
