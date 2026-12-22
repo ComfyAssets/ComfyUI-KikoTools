@@ -256,11 +256,11 @@ Overrides go in `ComfyUI/user/kikotools/model_settings.json` (names or globs mat
 Example workflow (a diffusion-model sweep with Checkpoint Folder Iterator and Model Compare Sheet): [model_recommended_settings_example.json](examples/workflows/model_recommended_settings_example.json)
 
 #### 💡 Kiko Model Hint
-Shows the suggested steps, CFG, sampler and scheduler of each model in the open workflow, and writes them into the KSampler on a click. Add it to any workflow; it has no wires and never runs.
+Shows the suggested steps, CFG, sampler and scheduler for the models in the open workflow, and writes them into the KSampler on a click. It has no wires and never runs. It reads the common diffusion model, checkpoint and GGUF loaders ([full list](examples/documentation/model_hint.md)).
 
 - **Get settings** shows each value, where it came from and what the KSampler has now. A value nobody names says "not found"
 - **Apply** fills every KSampler the model feeds, through LoRA loaders, reroutes, KJNodes Set/Get and subgraphs, as one undo step. What it can't set, it lists for you to set by hand
-- Your overrides in `model_settings.json` come first, then the info LoRA Manager or Civitai Helper stored, then Civitai
+- Your overrides in `model_settings.json` come first, then the info LoRA Manager or Civitai Helper stored, then Civitai. After **Check Civitai again**, Civitai's answer comes before the stored info
 - Civitai is asked only after a click, and only when the local info names none of the values, or with **Check Civitai again**. Only the model file's SHA-256 hash is sent (with your `CIVITAI_API_KEY` if the server has one), never its name or folder
 - The answers are kept in `ComfyUI/user/kikotools`, and Model Recommended Settings and the Kiko Model Folder Sampler use them too
 
