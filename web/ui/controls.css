@@ -247,6 +247,25 @@
 .ca-resolution-status { margin: 0; min-block-size: 17px; font-size: 11px; color: var(--ca-muted); overflow-wrap: anywhere; }
 .ca-resolution-status[data-error="true"] { color: var(--ca-error-text); }
 .ca-resolution-picker :where(.ca-resolution-chips, .ca-resolution-sizes) button[aria-pressed="true"]:hover:not(:disabled) { background: #096ba6; border-color: #096ba6; color: #fff; }
+.ca-model-hint { display: flex; flex-direction: column; gap: 8px; inline-size: 100%; block-size: 100%; min-block-size: 200px; padding: 8px; contain: size; overflow: auto; box-sizing: border-box; }
+.ca-model-hint > * { flex: none; }
+.ca-model-hint :where(p, h3) { margin: 0; overflow-wrap: anywhere; }
+.ca-model-hint [hidden] { display: none; }
+.ca-hint-status, .ca-hint-note, .ca-hint-origin { font-size: 11px; color: var(--ca-muted); }
+.ca-hint-entries { display: flex; flex-direction: column; gap: 8px; }
+.ca-hint-entry { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ca-line); border-radius: 6px; }
+.ca-hint-name { font-size: 13px; font-weight: 550; }
+.ca-hint-settings { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+.ca-hint-settings :where(th, td) { padding: 2px 6px 2px 0; text-align: start; vertical-align: baseline; overflow-wrap: anywhere; }
+.ca-hint-settings th { inline-size: 72px; font-weight: 400; color: var(--ca-muted); }
+.ca-hint-value { font-weight: 550; }
+.ca-hint-value[data-found="false"] { font-weight: 400; color: var(--ca-muted); }
+.ca-hint-entry[data-outdated="true"] .ca-hint-settings { opacity: .5; }
+.ca-hint-warning { font-size: 11px; padding-inline-start: 8px; border-inline-start: 3px solid #c98a1b; }
+.ca-hint-message { font-size: 11px; }
+.ca-hint-message[data-error="true"] { color: var(--ca-error-text); }
+.ca-hint-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .ca-image-browser .ca-refs-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .ca-image-browser .kiko-ref-badge { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; min-inline-size: 20px; padding: 1px 6px; border-radius: 10px; background: var(--ca-focus); color: #fff; font-size: 12px; font-weight: 600; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
 
