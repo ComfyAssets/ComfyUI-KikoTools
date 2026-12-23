@@ -27,7 +27,8 @@ you click Apply. It needs no wires.
 
 Kiko LoRA Folder Sampler and Kiko Model Folder Sampler render every LoRA or
 every model in a folder in one run, ready for a scored compare sheet. Kiko
-Likeness Score can write each image's label on its tile. See the
+Likeness Score can write each image's label on its tile. The Model Resolution
+Picker now has Flux.3 Klein and HiDream O1 sizes. See the
 [release notes](CHANGELOG.md).
 
 ## 1.13.0: Allowed folders

@@ -66,6 +66,16 @@
   is a little taller to make room, 7.5% of the shorter side instead of 6%, so
   annotated images are slightly taller than before.
 
+### Model Resolution Picker
+
+- New Flux.3 Klein family with the 768, 1K, 1.5K, 2K and 4K sizes for every
+  ratio. Flux.2 / Klein / MOSS keeps its name and sizes, so saved workflows do
+  not change.
+- New HiDream O1 family with the 11 sizes the model was trained on, about 4 MP
+  each. The picker's latent works for it, so it needs no latent node of its own.
+- The family table and the override file accept `vaeRatio` 1, for models that
+  work on pixels and have no VAE.
+
 ### Fixed
 
 - LoRA Folder Batch: with its folder connected to another node, new or changed
