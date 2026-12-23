@@ -377,14 +377,24 @@ test('Node Dimensions applies and persists across Classic and Nodes 2.0', async 
             app.canvas.centerOnNode(app.graph._nodes[0]);
         }, renderer);
         await expect.poll(() => page.evaluate(() => LiteGraph.vueNodesMode)).toBe(renderer);
-        const point = await page.evaluate(async () => {
+        const entry = page.getByText('🎨 Node Dimensions', { exact: true });
+        await expect(entry).toHaveCount(0); // the previous renderer's menu may still be closing
+        // ComfyUI only finds nodes it has drawn, so a click before the first frame opens the canvas menu.
+        let point;
+        await expect.poll(async () => point = await page.evaluate(async () => {
             const { app } = await import('/scripts/app.js');
             const node = app.graph._nodes[0];
             const canvas = app.canvas.canvas.getBoundingClientRect();
-            return { x: canvas.left + (node.pos[0] + app.canvas.ds.offset[0] + 60) * app.canvas.ds.scale, y: canvas.top + (node.pos[1] + app.canvas.ds.offset[1] - 15) * app.canvas.ds.scale };
-        });
+            const [graphX, graphY] = [node.pos[0] + 60, node.pos[1] - 15];
+            const x = canvas.left + (graphX + app.canvas.ds.offset[0]) * app.canvas.ds.scale;
+            const y = canvas.top + (graphY + app.canvas.ds.offset[1]) * app.canvas.ds.scale;
+            const found = LiteGraph.vueNodesMode
+                ? document.elementFromPoint(x, y)?.closest('[data-node-id]')?.dataset.nodeId === String(node.id)
+                : app.graph.getNodeOnPos(graphX, graphY, app.canvas.visible_nodes) === node;
+            return found ? { x, y } : null;
+        })).not.toBeNull();
         await page.mouse.click(point.x, point.y, { button: 'right' });
-        await page.getByText('🎨 Node Dimensions', { exact: true }).click();
+        await entry.click();
         await expect(dialog).toBeVisible();
         await dialog.getByLabel('Width (px)', { exact: true }).fill('900');
         await dialog.getByLabel('Height (px)', { exact: true }).fill('600');
