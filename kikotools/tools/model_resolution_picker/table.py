@@ -39,7 +39,8 @@ MIRROR: Dict[str, str] = {
 }
 TABLE_VERSION = 1
 GROUPS = ("image", "video")
-VAE_RATIOS = (8, 16, 32)
+# 1 is for pixel-space models, which have no VAE.
+VAE_RATIOS = (1, 8, 16, 32)
 CHIP_TOLERANCE = 0.07
 # Sanity bounds so absurd values are reported instead of overflowing.
 MAX_STEP = 4096

@@ -15,7 +15,7 @@ A light-theme capture is at `docs/screenshots/resolution-picker/ModelResolutionP
 - **Category**: `🫶 ComfyAssets/🖼️ Resolution`
 
 ### Inputs
-- **model**: Dropdown of the 16 shipped family labels (default `SDXL`)
+- **model**: Dropdown of the 18 shipped family labels (default `SDXL`)
 - **resolution**: Dropdown of `custom` plus size labels such as `1216×832 - 3:2 (1.0MP)` (default `custom`); see [Resolution dropdown](#resolution-dropdown)
 - **width**: Width in pixels (64-8192, step 8)
 - **height**: Height in pixels (64-8192, step 8)
@@ -28,7 +28,7 @@ A light-theme capture is at `docs/screenshots/resolution-picker/ModelResolutionP
 
 A `resolution` label other than `custom` that parses as `W×H` takes precedence over width and height; `custom` or an unparseable label uses width and height. Width and height are rounded to the selected family's step at execution and never go below 64. An unknown family label (for example from an old workflow) falls back to step 8 and logs a warning.
 
-The latent is the shared 4-channel 8x empty latent. It carries `downscale_ratio_spacial: 8`, which lets ComfyUI resize it for 16x and 32x VAEs, so the same output works with every family below.
+The latent is the shared 4-channel 8x empty latent. It carries `downscale_ratio_spacial: 8`, which lets ComfyUI resize it for 16x and 32x VAEs and for pixel-space models without a VAE, so the same output works with every family below.
 
 The frontend reads the family table from `GET /kikotools/model_resolution/families`. The response carries the table, plus a `warnings` list that is empty unless an override file was ignored.
 
@@ -43,11 +43,13 @@ The frontend reads the family table from `GET /kikotools/model_resolution/famili
 | Flux.1 | Flux.1 dev / schnell / Krea, Chroma, HiDream I1, SD3.5, Lumina 2 | 8x | 16 | 0.5, 1.0, 1.5, 2.0 | 1024×1024 | image |
 | Z-Image | Z-Image Turbo and Z-Image Base | 8x | 16 | 1.0, 1.6 | 1024×1024 | image |
 | Qwen-Image | Qwen-Image and Qwen-Image 2512 | 8x | 16 | 1.76 | 1328×1328 | image |
-| Flux.2 / Klein / MOSS | Flux.2 dev, Flux.2 Klein, Flux.3 Klein, MOSS-Image, Ideogram 4 | 16x | 16 | 1.0, 2.0, 4.0 | 1024×1024 | image |
+| Flux.2 / Klein / MOSS | Flux.2 dev, Flux.2 Klein, MOSS-Image, Ideogram 4 | 16x | 16 | 1.0, 2.0, 4.0 | 1024×1024 | image |
+| Flux.3 Klein | FLUX.3 Klein Image, distilled and base | 16x | 16 | 0.5625, 1.0, 2.25, 4.0, 16.0 | 1024×1024 | image |
 | Krea 2 | Krea 2 Turbo, Krea 2 Raw and Krea 2 finetunes (Big Love KreaEdit3) | 8x | 16 | 1.0, 2.0, 4.0 | 1024×1024 | image |
 | Qwen-Image 2.1 | Qwen-Image 2.1 and 2.1 Turbo | 16x | 32 | 1.0, 4.0 | 1024×1024 | image |
 | HunyuanImage 2.1 | HunyuanImage 2.1 | 32x | 32 | 4.0 | 2048×2048 | image |
 | MiniMax H3 Image | MiniMax H3 Image | 16x | 32 | 1.0, 4.0, 16.0 | 2048×2048 | image |
+| HiDream O1 | HiDream-O1-Image and HiDream-O1-Image Dev (the 11 sizes it was trained on) | none | 32 | 4.0 | 2048×2048 | image |
 | Wan 2.2 (keyframes) | Wan 2.2 (first/last-frame sizes) | 16x | 16 | 0.4, 0.9 | 1280×720 | video |
 | LTX-2 (keyframes) | LTX-2 (first/last-frame sizes) | 32x | 32 | 0.4, 0.9 | 768×512 | video |
 | HunyuanVideo 1.5 (keyframes) | HunyuanVideo 1.5 (first/last-frame sizes) | 16x | 16 | 0.4, 0.9 | 1280×720 | video |
@@ -70,7 +72,7 @@ Each family object has:
 - `label`: unique name shown in the dropdown; `aliases` (optional list) are old names that still resolve to it
 - `models`: description string; `notes` (optional string) is ignored by the node
 - `group`: `image` or `video`
-- `vaeRatio`: `8`, `16` or `32`
+- `vaeRatio`: `8`, `16` or `32`, or `1` for a pixel-space model without a VAE
 - `step`: positive integer grid step, a multiple of 8 (at most 4096), so rounded sizes land on the 8-pixel latent grid
 - `megapixels`: non-empty list of tiers used by custom ratios (each above 0, at most 64)
 - `default`: a `[width, height]` pair that appears in `sizes`
