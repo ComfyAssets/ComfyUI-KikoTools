@@ -7,6 +7,7 @@ from kikotools.tools.model_resolution_picker.families import (
     family_labels,
     resolve_family,
 )
+from kikotools.tools.model_resolution_picker.logic import generate_size
 
 CHIP_RATIO = {c: int(c.split(":")[0]) / int(c.split(":")[1]) for c in CHIPS}
 
@@ -71,6 +72,8 @@ def test_defaults_labels_and_must_includes():
         "SDXL": [(1344, 768)],
         "Flux.1": [(1920, 1088), (1088, 1920)],
         "Flux.2 / Klein / MOSS": flux2,
+        "Flux.3 Klein": [(768, 768), (832, 1248), (1536, 1536), (2048, 2048)],
+        "HiDream O1": [(2048, 2048), (2560, 1440), (1312, 3104)],
         "Krea 2": [(1024, 1024), (2048, 2048), (1024, 1536), (1536, 1024)],
         "Z-Image": [(1680, 720), (1280, 1280)],
         "Qwen-Image": [(1664, 928)],
@@ -141,3 +144,44 @@ def test_minimax_h3_image_ships_the_reference_table():
 def test_minimax_h3_image_sits_after_hunyuan_image():
     labels = family_labels()
     assert labels.index("MiniMax H3 Image") == labels.index("HunyuanImage 2.1") + 1
+
+
+def test_flux3_klein_ships_the_official_tiers():
+    family = resolve_family("Flux.3 Klein")
+    assert (family.group, family.vae_ratio, family.step) == ("image", 16, 16)
+    assert family.megapixels == (0.5625, 1.0, 2.25, 4.0, 16.0)
+    assert family.default == (1024, 1024)
+    for chip, entries in family.sizes.items():
+        ratio = tuple(int(side) for side in chip.split(":"))
+        assert list(entries) == [
+            generate_size(*ratio, tier, family.step) for tier in family.megapixels
+        ], chip
+
+
+def test_flux3_klein_has_its_own_family():
+    labels = family_labels()
+    flux2 = resolve_family("Flux.2 / Klein / MOSS")
+    assert labels.index("Flux.3 Klein") == labels.index(flux2.label) + 1
+    assert "Flux.3" not in flux2.models
+    assert resolve_family("FLUX 3 Klein").label == "Flux.3 Klein"
+
+
+HIDREAM_O1 = {
+    "1:1": [(2048, 2048)],
+    "5:4": [(2304, 1792)],
+    "4:3": [(2304, 1728)],
+    "3:2": [(2496, 1664)],
+    "16:9": [(2560, 1440)],
+    "21:9": [(3104, 1312)],
+}
+
+
+def test_hidream_o1_ships_only_the_trained_sizes():
+    family = resolve_family("HiDream O1")
+    assert (family.group, family.vae_ratio, family.step) == ("image", 1, 32)
+    assert family.megapixels == (4.0,)
+    assert family.default == (2048, 2048)
+    expected = dict(HIDREAM_O1)
+    for chip, sizes in HIDREAM_O1.items():
+        expected[MIRROR[chip]] = [(h, w) for w, h in sizes]
+    assert {c: list(e) for c, e in family.sizes.items()} == expected
