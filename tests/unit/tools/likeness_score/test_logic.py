@@ -682,7 +682,7 @@ def is_gold(tile):
 
 @pytest.mark.parametrize(
     "height, width, gold, line",
-    [(1024, 1024, 10, 2), (1536, 1024, 10, 2), (512, 768, 5, 1), (64, 64, 2, 1)],
+    [(1024, 1024, 20, 2), (1536, 1024, 20, 2), (512, 768, 10, 1), (64, 64, 2, 1)],
 )
 def test_the_best_tile_gets_a_gold_outline_with_a_dark_inner_edge(
     height, width, gold, line
@@ -733,7 +733,7 @@ def test_the_outline_is_opaque_and_the_other_pixels_keep_their_alpha():
 def test_on_a_tiny_image_the_outline_does_not_meet_itself(height, width):
     plain, tiles = outlined(torch.full((1, height, width, 3), 0.5))
 
-    middle = (tiles.shape[1] // 2, width // 2)
+    middle = (height // 2, width // 2)  # of the picture, not of its strip
     assert torch.equal(tiles[0][middle], plain[0][middle])
     if width > 2:
         assert is_gold(tiles[0])[0].all() and is_gold(tiles[0])[:, 0].all()
@@ -744,7 +744,7 @@ def test_on_a_tiny_image_the_outline_does_not_meet_itself(height, width):
 def test_the_outline_does_not_touch_the_strip_text(height, width, style):
     plain, tiles = outlined(torch.zeros(1, height, width, 3), 0, [0.4], style)
     shorter = min(height, width)
-    covered = max(2, round(shorter * 0.01)) + max(1, round(shorter * 0.002))
+    covered = max(2, round(shorter * 0.02)) + max(1, round(shorter * 0.002))
 
     strip = plain[0, height:]
     inside = tiles[0, height:-covered, covered:-covered]
@@ -758,7 +758,9 @@ def test_the_outline_does_not_touch_the_strip_text(height, width, style):
 
 
 @pytest.mark.parametrize("style", [None, [0.5]])
-@pytest.mark.parametrize("size", [(87, 85), (71, 71), (128, 128), (1024, 1024)])
+@pytest.mark.parametrize(
+    "size", [(87, 85), (71, 71), (128, 128), (328, 328), (1024, 1024)]
+)
 def test_no_strip_text_lies_under_the_outline(size, style, monkeypatch):
     frames = []
     monkeypatch.setattr(

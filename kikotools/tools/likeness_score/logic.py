@@ -35,9 +35,9 @@ STRIP_COLORS = {
     "no face": (70, 70, 70),
 }
 DARK_TEXT_ON = ("borderline",)
-STRIP_SHARE = 0.06  # of the image's shorter side
+STRIP_SHARE = 0.075  # of the image's shorter side
 MIN_STRIP_HEIGHT = 16
-TEXT_SHARE = 0.65  # of the strip's height
+TEXT_SHARE = 0.52  # of the strip's height; leaves room for an outline below it
 MAX_TEXT_SHARE = 0.85  # of the height that an outline leaves free
 MIN_FONT_SIZE = 4
 LABEL_BAND = (16, 16, 16)  # near black, as the label of KJNodes' AddLabel
@@ -47,7 +47,7 @@ ELLIPSIS = "…"
 
 GOLD = (218, 150, 20)  # more orange than the yellow of a borderline strip
 OUTLINE_INNER_EDGE = (20, 14, 0)
-OUTLINE_SHARE = 0.01  # of the image's shorter side
+OUTLINE_SHARE = 0.02  # of the image's shorter side
 MIN_OUTLINE_WIDTH = 2
 INNER_EDGE_SHARE = 0.002
 MIN_INNER_EDGE_WIDTH = 1

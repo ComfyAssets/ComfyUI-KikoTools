@@ -63,9 +63,9 @@ A V1 node named `KikoLikenessScore`, like every other node in this pack, in the 
   - The report marks the best image and the ones left out, and says from which image the best was chosen. The ranking and the numbers do not depend on `best_from`.
 - The outline is drawn only with `annotate` on and only when there is a best image.
   - It goes around the whole tile, strip included, and stays inside it, so tile sizes do not change and sheets still line up.
-  - The gold is 1% of the image's shorter side wide, at least 2 pixels: 10 on a 1024 pixel image, about 7 once the sheet is scaled to 728. It is more orange than the yellow of a borderline strip. A dark line on its inner edge, 0.2% and at least 1 pixel, separates it from bright or golden pictures and from that strip.
+  - The gold is 2% of the image's shorter side wide, at least 2 pixels: 20 on a 1024 pixel image, about 15 once the sheet is scaled to 728. It is more orange than the yellow of a borderline strip. A dark line on its inner edge, 0.2% and at least 1 pixel, separates it from bright or golden pictures and from that strip.
   - On an image a few pixels wide it gets thinner, the dark line first, so that it never meets itself.
-  - The text on that tile's strip moves up by half the outline's width. Without that the outline cuts off the "y" of "style".
+  - The text on that tile's strip moves up by half the outline's width. Without that the outline cuts off the "y" of "style". The strip is 7.5% of the shorter side high, so the text has the same size on every tile.
   - The outline is opaque. Every other pixel keeps its alpha, the other images do not change, and the input tensor is never written to.
 - The outputs keep the scale of Fizgig's files: `scores` are cosine similarities, at most 1 and slightly below 0 for some strangers, and `style_scores` are 0-1. Only the strip and the report use percentages.
 - The shown likeness is rounded to four decimals before it becomes a percentage, because Fizgig saves four and its gallery rounds what was saved. The `scores` output, the verdict and the ranking use the exact value.

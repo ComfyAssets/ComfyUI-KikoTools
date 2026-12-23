@@ -19,6 +19,18 @@ I tried forking, patching, and submitting merge requests, but eventually decided
 
 I’m sharing them here with the community, and I hope you find them as useful as I do.
 
+## 1.14.0: Model Hint and folder samplers
+
+[Kiko Model Hint](#-kiko-model-hint) suggests steps, CFG, sampler and scheduler
+for the models in your open workflow, and writes them into the KSamplers when
+you click Apply. It needs no wires.
+
+Kiko LoRA Folder Sampler and Kiko Model Folder Sampler render every LoRA or
+every model in a folder in one run, ready for a scored compare sheet. Kiko
+Likeness Score can write each image's label on its tile. The Model Resolution
+Picker now has Flux.3 Klein and HiDream O1 sizes. See the
+[release notes](CHANGELOG.md).
+
 ## 1.13.0: Allowed folders
 
 **If you load pictures or prompts from your own folders, allow them once after
@@ -245,11 +257,11 @@ Overrides go in `ComfyUI/user/kikotools/model_settings.json` (names or globs mat
 Example workflow (a diffusion-model sweep with Checkpoint Folder Iterator and Model Compare Sheet): [model_recommended_settings_example.json](examples/workflows/model_recommended_settings_example.json)
 
 #### 💡 Kiko Model Hint
-Shows the suggested steps, CFG, sampler and scheduler of each model in the open workflow, and writes them into the KSampler on a click. Add it to any workflow; it has no wires and never runs.
+Shows the suggested steps, CFG, sampler and scheduler for the models in the open workflow, and writes them into the KSampler on a click. It has no wires and never runs. It reads the common diffusion model, checkpoint and GGUF loaders ([full list](examples/documentation/model_hint.md)).
 
 - **Get settings** shows each value, where it came from and what the KSampler has now. A value nobody names says "not found"
 - **Apply** fills every KSampler the model feeds, through LoRA loaders, reroutes, KJNodes Set/Get and subgraphs, as one undo step. What it can't set, it lists for you to set by hand
-- Your overrides in `model_settings.json` come first, then the info LoRA Manager or Civitai Helper stored, then Civitai
+- Your overrides in `model_settings.json` come first, then the info LoRA Manager or Civitai Helper stored, then Civitai. After **Check Civitai again**, Civitai's answer comes before the stored info
 - Civitai is asked only after a click, and only when the local info names none of the values, or with **Check Civitai again**. Only the model file's SHA-256 hash is sent (with your `CIVITAI_API_KEY` if the server has one), never its name or folder
 - The answers are kept in `ComfyUI/user/kikotools`, and Model Recommended Settings and the Kiko Model Folder Sampler use them too
 
@@ -436,7 +448,7 @@ Scores how close the face in each image is to reference photos of a person, the 
 - **`reference`**: one or more real photos of the person. Every photo must show the face; one without a face stops the run and is named in the error
 - **`images`**: the batch to score. An image that is also a reference scores too high, because it is compared with itself
 - **`labels`** (optional): one label per image, each on its own line, used in the report
-- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 1% of its shorter side
+- **`annotate`**: adds a strip with the score in percent below each image, so the output is taller than the input, and draws a gold outline around the best image. The strip hides nothing; the outline covers a thin edge of the best image, about 2% of its shorter side
 - **`style_reference`** (optional): the pictures whose look the images are compared with, normally the training set. It adds the style score
 - **`face`** (optional): which face of an image is scored, `largest` (default) or `best match`
 - **`best_from`** (optional): the first image, counted from 0, that can be the best one. The default of 0 lets every image count

@@ -1,16 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 ### Kiko Model Hint
 
-- New node: shows the suggested steps, CFG, sampler and scheduler of each model
-  in the open workflow, and writes them into its KSamplers when you click
-  Apply, as one undo step. It works in any workflow, needs no wires and is left
-  out of the queued prompt.
+- New node: shows the suggested steps, CFG, sampler and scheduler for the models
+  in the open workflow, and writes them into their KSamplers when you click
+  Apply, as one undo step. It needs no wires and is left out of the queued
+  prompt. It reads the common diffusion model, checkpoint and GGUF loaders; see
+  the [documentation](examples/documentation/model_hint.md) for the list.
 - The settings come from `model_settings.json`, then the info LoRA Manager or
-  Civitai Helper stored, then Civitai. Civitai is asked only after a click, and
-  gets the model file's SHA-256 hash and nothing else about it.
+  Civitai Helper stored, then Civitai. **Check Civitai again** puts a fresh
+  Civitai answer before the stored info. Civitai is asked only after a click,
+  and gets the model file's SHA-256 hash and nothing else about it.
 - A value that nobody names is shown as not found and is not written.
 - Model Recommended Settings and Kiko Model Folder Sampler also use the answers
   Kiko Model Hint has fetched, after the stored info. They still never go
@@ -58,8 +60,21 @@
   each image gets its label on a dark band between the image and its score strip, so a compare sheet needs no
   label nodes. Without `labels` the band says "image 0", "image 1", and so on. The
   band is as tall as the score strip, a long label is made smaller and then cut,
-  and the gold outline goes around the band too. With it off the output is as
-  before.
+  and the gold outline goes around the band too. With it off there is no band.
+- The gold outline around the best image is twice as wide, about 2% of the
+  image's shorter side, so it stands out on a scaled-down sheet. The score strip
+  is a little taller to make room, 7.5% of the shorter side instead of 6%, so
+  annotated images are slightly taller than before.
+
+### Model Resolution Picker
+
+- New Flux.3 Klein family with the 768, 1K, 1.5K, 2K and 4K sizes for every
+  ratio. Flux.2 / Klein / MOSS keeps its name and sizes, so saved workflows do
+  not change.
+- New HiDream O1 family with the 11 sizes the model was trained on, about 4 MP
+  each. The picker's latent works for it, so it needs no latent node of its own.
+- The family table and the override file accept `vaeRatio` 1, for models that
+  work on pixels and have no VAE.
 
 ### Fixed
 
