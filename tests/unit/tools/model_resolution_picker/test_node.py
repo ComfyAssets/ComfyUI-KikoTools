@@ -140,3 +140,12 @@ def test_h3_image_4k_latent_is_the_usual_empty_latent():
     )
     assert tuple(latent["samples"].shape) == (2, 4, 384, 684)
     assert latent["downscale_ratio_spacial"] == 8
+
+
+def test_hidream_o1_rounds_to_32_and_marks_the_latent_for_resizing():
+    latent, w, h = ModelResolutionPickerNode().create(
+        "HiDream O1", "custom", 2550, 1430, 2
+    )
+    assert (w, h) == (2560, 1440)
+    assert tuple(latent["samples"].shape) == (2, 4, 180, 320)
+    assert latent["downscale_ratio_spacial"] == 8
