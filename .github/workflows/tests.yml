@@ -39,7 +39,7 @@ jobs:
   test:
     name: py${{ matrix.python-version }} on ${{ matrix.os }}
     # Every leg is a required context by name, and a skipped matrix job reports under its unexpanded
-    # name, which would leave all twelve waiting for ever. So the legs always start, and for an inert
+    # name, which would leave them all waiting for ever. So the legs always start, and for an inert
     # change their steps are skipped (#118).
     needs: changes
     if: ${{ !cancelled() }}
@@ -47,8 +47,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+        # One macOS leg: GitHub often has no free macOS machine and cancels the waiting jobs.
+        # macos-daily.yml runs the other versions on main.
+        include:
+          - os: macos-latest
+            python-version: "3.13"
 
     steps:
       - uses: actions/checkout@v7

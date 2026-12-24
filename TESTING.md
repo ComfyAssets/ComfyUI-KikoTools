@@ -52,7 +52,11 @@ all engines.
 
 ## Coverage and diagnosis
 
-Python CI checks all twelve Python/OS combinations and enforces 85% combined
+Python CI checks every pull request on Linux and Windows with Python 3.10–3.13
+and on macOS with Python 3.13 only, because GitHub often has no free macOS
+machine and cancels the waiting jobs. `.github/workflows/macos-daily.yml` runs
+macOS with Python 3.10–3.12 once a day on main; those jobs are not required, and
+the workflow can also be started by hand. CI enforces 85% combined
 statement/branch coverage. Every production `web/*.js` file appears in frontend
 coverage, including code without behavioral coverage. V8 unit coverage and
 Chromium desktop/touch coverage are merged through c8. The committed per-file
@@ -148,12 +152,13 @@ and shared-source version compatibility remain tracked in #81.
 
 ## Required merge checks
 
-The manifest in `.github/branch-protection.json` requires all Python matrix jobs,
-Python coverage, frontend syntax, frontend workflows/coverage, real ComfyUI
-compatibility, and the existing
+The manifest in `.github/branch-protection.json` requires all Python matrix
+jobs in `tests.yml`, Python coverage, frontend syntax, frontend
+workflows/coverage, real ComfyUI compatibility, and the existing
 `code-quality` job (including Black and fatal lint checks). Administrators follow
 the same checks and branches must be current with main. No extra human approval
-is required. Workflows run on every pull request without path filters.
+is required. The test and code-quality workflows run on every pull request
+without path filters.
 
 After the checks pass, an administrator applies and verifies the manifest:
 
@@ -167,12 +172,12 @@ Keep the manifest synchronized with job names when changing CI.
 
 ### Only changes that can affect code are tested (#118)
 
-Both workflows start with a `change class` job that runs
+The test and code-quality workflows start with a `change class` job that runs
 `tools/ci/change_class.py` over the files the pull request or push touches:
 
 | Class | Files (allowlist in the script) | What runs |
 | --- | --- | --- |
-| `inert` | The Markdown documents at the root (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `TESTING.md`, `CLAUDE.md`, `AGENTS.md`), `docs/`, `examples/documentation/`, `.github/FUNDING.yml`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/` | `change class` only. The twelve Python legs start and skip their steps, because a skipped matrix job would never report those required contexts; every other job is skipped. |
+| `inert` | The Markdown documents at the root (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `TESTING.md`, `CLAUDE.md`, `AGENTS.md`), `docs/`, `examples/documentation/`, `.github/FUNDING.yml`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/` | `change class` only. The nine Python legs start and skip their steps, because a skipped matrix job would never report those required contexts; every other job is skipped. |
 | `code` | Anything else | Everything. |
 
 A file that is not listed is code, and so is every case of doubt: no changed
